@@ -94,7 +94,8 @@ public class NVRamToolDumpTest {
     parseNVRam(parser, rom, (mapJson, memory) -> {
         NVRamMapping m = mapJson.getGameState().getPlayerCount();
         String e = m.formatEntry(memory, Locale.ENGLISH);
-        Assertions.assertEquals("0", e);
+        // stored as "players - 1", the map adds "offset": 1
+        Assertions.assertEquals("1", e);
     });
   }
 

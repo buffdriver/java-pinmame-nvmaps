@@ -2,6 +2,7 @@ package net.nvrams.mapping.superhac;
 
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -37,6 +38,10 @@ public class NVRamSuperhacParser implements NVRamParser {
 
     try {
       ensureCacheMapForRom();
+    }
+    catch (FileNotFoundException e) {
+      // the rom file may not be downloaded yet, it is loaded on first use
+      LOG.warn("Superhac rom file not available yet, retrying on first use: {}", e.getMessage());
     }
     catch (IOException e) {
       LOG.info("Failed to initialize: {}", e.getMessage(), e);
@@ -107,10 +112,10 @@ public class NVRamSuperhacParser implements NVRamParser {
 
   private void ensureCacheMapForRom() throws IOException {
     if (cacheMapForRom == null) {
-      LOG.info("Load cache of rom map from classpath resources");
       File roms = new File(superhacMaps);
+      LOG.info("Load cache of rom map from {}", roms.getAbsolutePath());
       if (!roms.exists()) {
-        throw new IOException(roms.getAbsolutePath() + " not found in classpath");
+        throw new FileNotFoundException(roms.getAbsolutePath() + " not found");
       }
 
       try (InputStream in = new FileInputStream(roms)) {

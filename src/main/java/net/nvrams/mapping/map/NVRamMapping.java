@@ -78,7 +78,7 @@ public class NVRamMapping extends NVRamObject {
   // A numeric value to add to a decoded `int`, `bcd`, or `bits` value before displaying it.  Applied after `scale`.
   @JsonProperty("offset")
   private void unpackOffset(Object offset) {
-    this.mask = offset != null ? BcdUtils.toInt(offset) : null;
+    this.offset = offset != null ? BcdUtils.toInt(offset) : 0;
   }
   private Integer offset = 0;
 

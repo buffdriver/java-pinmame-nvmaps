@@ -13,6 +13,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -57,6 +58,10 @@ public class NVRamMapParser implements NVRamParser {
 
     try {
       ensureCacheMapForRom();
+    }
+    catch (FileNotFoundException e) {
+      // the maps may not be downloaded yet, they are loaded on first use
+      LOG.warn("NVRAM maps not available yet, retrying on first use: {}", e.getMessage());
     }
     catch (IOException e) {
       LOG.info("Failed to initialize: {}", e.getMessage(), e);

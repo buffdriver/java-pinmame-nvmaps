@@ -38,6 +38,7 @@ public class RawScoreParser {
 	    String currentTitle = null;
       String currentSuffix = null;
       NVRamScore currentScore = null;
+      NVRamScore anonymousScore = null;
       for (int i = 0; i < lines.size(); i++) {
         String line = lines.get(i).trim();
       	if (StringUtils.isEmpty(line)) {
@@ -65,7 +66,13 @@ public class RawScoreParser {
         }
         else if (currentTitle != null && isTitleScoreLine(line)) {
           currentScore = createTitledScore(currentTitle, line);
-          if (currentScore != null) {
+          if (currentScore != null && StringUtils.isEmpty(currentScore.getInitials())) {
+            // a value without initials, e.g. "REPLAY SCORE", is no highscore, only used if nothing else is found
+            if (anonymousScore == null) {
+              anonymousScore = currentScore;
+            }
+          }
+          else if (currentScore != null) {
             if (parseAll || skipTitlesCheckFor.contains(rom) || titles.contains(currentTitle)) {
               scores.add(currentScore);
             }
@@ -89,6 +96,9 @@ public class RawScoreParser {
       if (scores.isEmpty() && currentScore != null) {
         scores.add(currentScore);
       }
+      else if (scores.isEmpty() && anonymousScore != null) {
+        scores.add(anonymousScore);
+      }
 
       return scores;
     }
@@ -101,7 +111,8 @@ public class RawScoreParser {
   //-------------------------
 
   private static final String _patternIndex = "(\\d+\\)|#\\d+|\\d+#|\\d+,|\\d+\\.:) +";
-  private static final String _patternScore = "([ ?/+\\-a-zA-Z0-9\u0000]{3,}\\s+)?(?:[-|$]?\\s+)?(\\d\\d?\\d?(?:[.,?\u00a0\u202f\ufffd\u00ff]?\\d\\d\\d)*(?:\\.\\d)?)((?:\\s\\d+)?[\\-\\sa-zA-Z]*)$";
+  // lazy initials, so that a space can be used as thousands separator too ("BBB   277 437 190")
+  private static final String _patternScore = "([ ?/+\\-a-zA-Z0-9\u0000]{3,}?\\s+)?(?:[-|$]?\\s+)?(\\d\\d?\\d?(?:[.,? \u00a0\u202f\ufffd\u00ff]?\\d\\d\\d)*(?:\\.\\d)?)((?:\\s\\d+)?[\\-\\sa-zA-Z]*)$";
 
   private static final Pattern patternScoreLine = Pattern.compile("^" + _patternIndex + _patternScore);
   private static final Pattern patternScoreTitle = Pattern.compile("^" + _patternScore);
@@ -138,8 +149,8 @@ public class RawScoreParser {
         sc.setRawScore(line);
 
         // do not trim and keep spaces at beginning if present
-        String suffix = StringUtils.trim(m.group(3));
-        if (StringUtils.isNotEmpty(suffix)) {
+        String suffix = StringUtils.stripEnd(m.group(3), null);
+        if (StringUtils.isNotBlank(suffix)) {
           sc.setSuffix(suffix);
         }
         return sc;

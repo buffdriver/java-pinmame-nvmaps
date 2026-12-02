@@ -3,6 +3,8 @@ package net.nvrams.mapping;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 
 /**
@@ -30,6 +32,49 @@ public class RawScoreParserTest {
 
     //doTest(adapter, "2)", "P G", 2, "P G", 0);
     //doTest(adapter, "3#", "TEX", 3, "TEX", 0);
+  }
+
+  @Test
+  public void testSpaceAsThousandsSeparator() {
+    NVRamScore s = RawScoreParser.createScore("HIGHEST SCORES", "1) BBB       277 437 190");
+    assertEquals("BBB", s.getInitials());
+    assertEquals(277437190, s.getScore());
+
+    s = RawScoreParser.createTitledScore("BUY-IN HIGHEST SCORES", "DWF     5 000 000 000");
+    assertEquals("DWF", s.getInitials());
+    assertEquals(5000000000L, s.getScore());
+
+    s = RawScoreParser.createTitledScore("BAT SIGNAL CHALLENGE CHAMPION", "M R        25 000 000");
+    assertEquals("M R", s.getInitials());
+    assertEquals(25000000, s.getScore());
+  }
+
+  @Test
+  public void testSuffix() {
+    NVRamScore s = RawScoreParser.createTitledScore("COMBO CHAMPION", "W   12 COMBOS");
+    assertEquals("W", s.getInitials());
+    assertEquals(12, s.getScore());
+    assertEquals(" COMBOS", s.getSuffix());
+
+    s = RawScoreParser.createTitledScore("MEDALS CHAMPION", "XAQ   5M");
+    assertEquals(5, s.getScore());
+    assertEquals("M", s.getSuffix());
+  }
+
+  @Test
+  public void testValueWithoutInitialsIsNoHighscore() {
+    RawScoreParser parser = new RawScoreParser(List.of(), List.of());
+    List<String> lines = List.of("REPLAY SCORE", "19.500.000", "", "TOP WATER SLIDERS", "1) TIM   101.000.000",
+        "2) RJW    81.000.000", "", "RAPIDS RECORD", "CGB - 9");
+
+    List<NVRamScore> scores = parser.getScores("surfnsaf", lines, true);
+    assertEquals(3, scores.size());
+    assertEquals("TIM", scores.getFirst().getInitials());
+
+    // but it is used if there is nothing else
+    scores = parser.getScores("dummy", List.of("HIGH SCORE", "4.000.000"), true);
+    assertEquals(1, scores.size());
+    assertEquals(4000000, scores.getFirst().getScore());
   }
 
   private void doTest(String posInput, String input, int rank, String initials, long score) {
