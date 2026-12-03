@@ -1,0 +1,68 @@
+{
+  "_fileformat": 0.7,
+  "_metadata": {
+    "version": 1,
+    "license": "PinRead data: MIT, Copyright (c) 2026 PinRead contributors",
+    "endian": "big",
+    "ram_size": "0x0800",
+    "char_map": "?????????????????ABCDEFGHIJKLMNOPQRSTUVWXYZ???????????????????????????????????? ",
+    "roms": [
+      "esclwrld",
+      "trucksp3"
+    ]
+  },
+  "high_scores": [
+    {
+      "label": "High Score #1",
+      "initials": {
+        "start": "0x0405",
+        "encoding": "ch",
+        "length": 3
+      },
+      "score": {
+        "start": "0x0420",
+        "encoding": "bcd",
+        "length": 4
+      }
+    },
+    {
+      "label": "High Score #2",
+      "initials": {
+        "start": "0x0408",
+        "encoding": "ch",
+        "length": 3
+      },
+      "score": {
+        "start": "0x0424",
+        "encoding": "bcd",
+        "length": 4
+      }
+    },
+    {
+      "label": "High Score #3",
+      "initials": {
+        "start": "0x040B",
+        "encoding": "ch",
+        "length": 3
+      },
+      "score": {
+        "start": "0x0428",
+        "encoding": "bcd",
+        "length": 4
+      }
+    },
+    {
+      "label": "High Score #4",
+      "initials": {
+        "start": "0x040E",
+        "encoding": "ch",
+        "length": 3
+      },
+      "score": {
+        "start": "0x042C",
+        "encoding": "bcd",
+        "length": 4
+      }
+    }
+  ]
+}

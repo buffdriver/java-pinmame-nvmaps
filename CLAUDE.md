@@ -24,13 +24,16 @@ During `mvn` build, the `download-maven-plugin` fetches `roms.json` from the Sup
 
 ## Architecture
 
-This library parses pinball machine NVRAM (`.nv`) binary files to extract high scores, audits, adjustments, and DIP switch settings. It supports three independent parsing backends behind a common `NVRamParser` interface (`net.nvrams.mapping`):
+This library parses pinball machine NVRAM (`.nv`) binary files to extract high scores, audits, adjustments, and DIP switch settings. It supports four independent parsing backends behind a common `NVRamParser` interface (`net.nvrams.mapping`):
 
 | Backend | Package | Data Source |
 |---|---|---|
 | **MapParser** | `net.nvrams.mapping.map` | JSON maps from [tomlogic/pinmame-nvram-maps](https://github.com/tomlogic/pinmame-nvram-maps) (the `maps/` submodule) |
 | **SuperhacParser** | `net.nvrams.mapping.superhac` | `resources/superhac/roms.json` downloaded at build time |
 | **PinemhiParser** | `net.nvrams.mapping.pinemhi` | pinemhi emulator text output, parsed by adapters |
+| **SpikeParser** | `net.nvrams.mapping.spike` | Stern SPIKE-1 files, decoded in code (ported from PinRead) |
+
+`resources/pinread/` holds additional maps in the Tomlogic format, read by a second `NVRamMapParser` instance. Do not add maps to `resources/maps/`, it is a submodule.
 
 ### Core data flow
 

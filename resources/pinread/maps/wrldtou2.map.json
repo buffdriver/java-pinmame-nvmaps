@@ -1,0 +1,79 @@
+{
+  "_fileformat": 0.7,
+  "_metadata": {
+    "version": 1,
+    "license": "PinRead data: MIT, Copyright (c) 2026 PinRead contributors",
+    "endian": "big",
+    "ram_size": "0x2000",
+    "roms": [
+      "wrldtou2"
+    ]
+  },
+  "high_scores": [
+    {
+      "label": "Lead Guitar",
+      "initials": {
+        "start": "0x1F00",
+        "encoding": "ch",
+        "length": 3
+      },
+      "score": {
+        "start": "0x1E05",
+        "encoding": "bcd",
+        "length": 5
+      }
+    },
+    {
+      "label": "Lead Singer",
+      "initials": {
+        "start": "0x1F03",
+        "encoding": "ch",
+        "length": 3
+      },
+      "score": {
+        "start": "0x1E0A",
+        "encoding": "bcd",
+        "length": 5
+      }
+    },
+    {
+      "label": "Drummer",
+      "initials": {
+        "start": "0x1F06",
+        "encoding": "ch",
+        "length": 3
+      },
+      "score": {
+        "start": "0x1E0F",
+        "encoding": "bcd",
+        "length": 5
+      }
+    },
+    {
+      "label": "Bass",
+      "initials": {
+        "start": "0x1F09",
+        "encoding": "ch",
+        "length": 3
+      },
+      "score": {
+        "start": "0x1E14",
+        "encoding": "bcd",
+        "length": 5
+      }
+    },
+    {
+      "label": "Keyboard",
+      "initials": {
+        "start": "0x1F0C",
+        "encoding": "ch",
+        "length": 3
+      },
+      "score": {
+        "start": "0x1E19",
+        "encoding": "bcd",
+        "length": 5
+      }
+    }
+  ]
+}

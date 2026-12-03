@@ -1,0 +1,84 @@
+{
+  "_fileformat": 0.7,
+  "_metadata": {
+    "version": 1,
+    "license": "PinRead data: MIT, Copyright (c) 2026 PinRead contributors",
+    "endian": "little",
+    "ram_size": "0x20000",
+    "roms": [
+      "acd_170hc"
+    ]
+  },
+  "high_scores": [
+    {
+      "label": "Grand Champion",
+      "initials": {
+        "start": "0x37FC",
+        "encoding": "ch",
+        "null": "terminate",
+        "length": 11
+      },
+      "score": {
+        "start": "0x3814",
+        "encoding": "int",
+        "length": 8
+      }
+    },
+    {
+      "label": "First Place",
+      "initials": {
+        "start": "0x3820",
+        "encoding": "ch",
+        "null": "terminate",
+        "length": 11
+      },
+      "score": {
+        "start": "0x3838",
+        "encoding": "int",
+        "length": 8
+      }
+    },
+    {
+      "label": "Second Place",
+      "initials": {
+        "start": "0x3844",
+        "encoding": "ch",
+        "null": "terminate",
+        "length": 11
+      },
+      "score": {
+        "start": "0x385C",
+        "encoding": "int",
+        "length": 8
+      }
+    },
+    {
+      "label": "Third Place",
+      "initials": {
+        "start": "0x3868",
+        "encoding": "ch",
+        "null": "terminate",
+        "length": 11
+      },
+      "score": {
+        "start": "0x3880",
+        "encoding": "int",
+        "length": 8
+      }
+    },
+    {
+      "label": "Fourth Place",
+      "initials": {
+        "start": "0x388C",
+        "encoding": "ch",
+        "null": "terminate",
+        "length": 11
+      },
+      "score": {
+        "start": "0x38A4",
+        "encoding": "int",
+        "length": 8
+      }
+    }
+  ]
+}

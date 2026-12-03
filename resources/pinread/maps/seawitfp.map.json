@@ -1,0 +1,22 @@
+{
+  "_fileformat": 0.7,
+  "_metadata": {
+    "version": 1,
+    "license": "PinRead data: MIT, Copyright (c) 2026 PinRead contributors",
+    "endian": "big",
+    "ram_size": "0x0100",
+    "roms": [
+      "seawitfp"
+    ]
+  },
+  "high_scores": [
+    {
+      "label": "Highest Score",
+      "score": {
+        "start": "0x00CA",
+        "encoding": "bcd",
+        "length": 4
+      }
+    }
+  ]
+}

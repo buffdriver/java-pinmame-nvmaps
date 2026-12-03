@@ -1,0 +1,67 @@
+{
+  "_fileformat": 0.7,
+  "_metadata": {
+    "version": 1,
+    "license": "PinRead data: MIT, Copyright (c) 2026 PinRead contributors",
+    "endian": "big",
+    "ram_size": "0x0800",
+    "roms": [
+      "f14_p3",
+      "f14_p4"
+    ]
+  },
+  "high_scores": [
+    {
+      "label": "High Score #1",
+      "initials": {
+        "start": "0x0737",
+        "encoding": "ch",
+        "length": 3
+      },
+      "score": {
+        "start": "0x0727",
+        "encoding": "bcd",
+        "length": 4
+      }
+    },
+    {
+      "label": "High Score #2",
+      "initials": {
+        "start": "0x073A",
+        "encoding": "ch",
+        "length": 3
+      },
+      "score": {
+        "start": "0x072B",
+        "encoding": "bcd",
+        "length": 4
+      }
+    },
+    {
+      "label": "High Score #3",
+      "initials": {
+        "start": "0x073D",
+        "encoding": "ch",
+        "length": 3
+      },
+      "score": {
+        "start": "0x072F",
+        "encoding": "bcd",
+        "length": 4
+      }
+    },
+    {
+      "label": "High Score #4",
+      "initials": {
+        "start": "0x0740",
+        "encoding": "ch",
+        "length": 3
+      },
+      "score": {
+        "start": "0x0733",
+        "encoding": "bcd",
+        "length": 4
+      }
+    }
+  ]
+}

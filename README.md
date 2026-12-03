@@ -5,6 +5,8 @@ files from PinMAME, using
 - JSON-based mapping files from the [PinMAMENVRAM Maps](https://github.com/tomlogic/pinmame-nvram-maps)
 - and [Superhac's Score Parser](https://github.com/superhac/pinmame-score-parser) .
 - and https://www.pinemhi.com/ from DNA Disturber.
+- and code and data converted from [PinRead](https://github.com/buffdriver/PinRead): Stern SPIKE-1 files (`SpikeParser`)
+  and additional maps (`new NVRamMapParser("resources/pinread")`).
 
 
 ### Tomlogic's Pinball Memory Maps

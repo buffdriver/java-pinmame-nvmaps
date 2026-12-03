@@ -1,0 +1,93 @@
+{
+  "_fileformat": 0.7,
+  "_metadata": {
+    "version": 1,
+    "license": "PinRead data: MIT, Copyright (c) 2026 PinRead contributors",
+    "endian": "big",
+    "ram_size": "0x0800",
+    "char_map": "?????????????????ABCDEFGHIJKLMNOPQRSTUVWXYZ???????????????????????????????????? ",
+    "roms": [
+      "blackblt",
+      "cityslck",
+      "dungdrag",
+      "hardbody",
+      "prtyanim",
+      "specforc",
+      "strngsci"
+    ]
+  },
+  "high_scores": [
+    {
+      "label": "High Score #1",
+      "initials": {
+        "offsets": [
+          "0x06C5",
+          "0x06C4",
+          "0x06C3"
+        ],
+        "encoding": "ch"
+      },
+      "score": {
+        "start": "0x0618",
+        "encoding": "bcd",
+        "length": 7,
+        "nibble": "high",
+        "endian": "little"
+      }
+    },
+    {
+      "label": "High Score #2",
+      "initials": {
+        "offsets": [
+          "0x06C8",
+          "0x06C7",
+          "0x06C6"
+        ],
+        "encoding": "ch"
+      },
+      "score": {
+        "start": "0x061F",
+        "encoding": "bcd",
+        "length": 7,
+        "nibble": "high",
+        "endian": "little"
+      }
+    },
+    {
+      "label": "High Score #3",
+      "initials": {
+        "offsets": [
+          "0x06CB",
+          "0x06CA",
+          "0x06C9"
+        ],
+        "encoding": "ch"
+      },
+      "score": {
+        "start": "0x0626",
+        "encoding": "bcd",
+        "length": 7,
+        "nibble": "high",
+        "endian": "little"
+      }
+    },
+    {
+      "label": "High Score #4",
+      "initials": {
+        "offsets": [
+          "0x06CE",
+          "0x06CD",
+          "0x06CC"
+        ],
+        "encoding": "ch"
+      },
+      "score": {
+        "start": "0x062D",
+        "encoding": "bcd",
+        "length": 7,
+        "nibble": "high",
+        "endian": "little"
+      }
+    }
+  ]
+}
