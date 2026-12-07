@@ -182,6 +182,168 @@ class SpikeParserTest extends BaseParserTest {
         List.of("CITY COMBO CHAMPION", "ABC   2 COMBOS"), Locale.ENGLISH, true));
   }
 
+  @Test
+  void primusRankedLayout() throws Exception {
+    assertTrue(parser.isSupportedRom("primus_103"));
+    List<NVRamScore> scores = parser.parseScores(containerFor("primus", blob("XYZ", 87654, 32)), "primus_103", true);
+    assertEquals(5, scores.size());
+    assertEquals(87654L, scores.get(0).getScore());
+    assertEquals("XYZ", scores.get(0).getInitials());
+  }
+
+  @Test
+  void wweNumericRevisionAndComboRoundTrip() throws Exception {
+    assertTrue(parser.isSupportedRom("wwe_135"));
+    for (long quantity : List.of(0L, 1L, 7L)) {
+      byte[] data = wweContainer(new String[]{"10", "9"}, wweBlob(4000000000L, quantity), wweBlob(100, 2));
+      List<NVRamScore> scores = parser.parseScores(data, "wwe_135", true);
+      assertEquals(6, scores.size());
+      assertEquals(4000000000L, scores.get(0).getScore());
+      assertEquals(3999999996L, scores.get(4).getScore());
+      assertEquals("COMBO CHAMPION", scores.get(5).getLabel());
+      assertEquals(quantity, scores.get(5).getScore());
+      assertEquals(quantity == 1 ? "COMBO" : "COMBOS", scores.get(5).getSuffix());
+      assertEquals(5, parser.parseScores(data, "wwe_135", false).size());
+      Path file = tempDir.resolve("wwe_135.nv");
+      Files.write(file, data);
+      for (Locale locale : List.of(Locale.ENGLISH, Locale.GERMANY, Locale.FRANCE)) {
+        List<String> raw = parser.getRaw("wwe_135", file.toFile(), locale);
+        List<NVRamScore> roundTrip = parser.parseRaw("wwe_135", raw, locale, true);
+        assertEquals(scores, roundTrip);
+        assertEquals("COMBO CHAMPION", roundTrip.get(5).getLabel());
+        assertEquals(scores.get(5).getSuffix(), roundTrip.get(5).getSuffix());
+        assertEquals(5, parser.parseRaw("wwe_135", raw, locale, false).size());
+      }
+      assertTrue(Arrays.equals(data, Files.readAllBytes(file)));
+    }
+  }
+
+  @Test
+  void wweFallbackAndExactRomGates() throws Exception {
+    byte[] good = wweBlob(1000, 7);
+    byte[] corruptFile = wweBlob(2000, 1);
+    corruptFile[0] ^= 1;
+    byte[] corruptRecord = wweBlob(2000, 1);
+    corruptRecord[0xc84] ^= 1;
+    wweChecksum(corruptRecord);
+    for (byte[] invalid : List.of(corruptFile, corruptRecord, Arrays.copyOf(good, good.length - 1))) {
+      assertEquals(1000L, parser.parseScores(wweContainer(new String[]{"2", "3"}, good, invalid),
+          "wwe_135", false).get(0).getScore());
+      assertThrows(IOException.class, () -> parser.parseScores(wweContainer(new String[]{"3"}, invalid),
+          "wwe_135", false));
+    }
+    byte[] empty = new byte[12044];
+    wweChecksum(empty);
+    assertTrue(parser.parseScores(wweContainer(new String[]{"2", "3"}, good, empty), "wwe_135", true).isEmpty());
+    assertThrows(IOException.class, () -> parser.parseScores(wweContainer(new String[]{"3", "03"}, good, good), "wwe_135", true));
+    assertThrows(IOException.class, () -> parser.parseScores(wweContainer(new String[]{"bad"}, good), "wwe_135", true));
+    assertThrows(IOException.class, () -> parser.parseScores(wweContainer(new String[]{"3"}, good), "unknown", true));
+    assertThrows(IOException.class, () -> parser.parseScores(container(blob("XYZ", 1000, 32)), "wwe_135", true));
+    assertThrows(IOException.class, () -> parser.parseRaw("got_137", List.of("COMBO CHAMPION", "ABC   1 COMBO"), Locale.ENGLISH, true));
+    ByteArrayOutputStream fs = new ByteArrayOutputStream();
+    fs.writeBytes(new byte[]{'S', '1', 'N', 'V', 1});
+    writeFile(fs, "/data/nv/test/LKRAM/00000001", good);
+    writeFile(fs, "/data/wwe-g1-1.35.0.r.3", good);
+    byte[] mixed = buffer(9 + fs.size()).put(new byte[]{'S','1','S','T',1}).putInt(fs.size()).put(fs.toByteArray()).array();
+    assertThrows(IOException.class, () -> parser.parseScores(mixed, "wwe_135", true));
+  }
+
+  @Test
+  void elgBridgeLocationAndRawRoundTrip() throws Exception {
+    assertTrue(parser.isSupportedRom("tfcp_1018"));
+    assertFalse(parser.isSupportedRom("avscp_103"));
+    byte[] bridge = elgBridge();
+    byte[] data = elgContainer(new int[]{0x50, 0x8000, 0x51}, new byte[16], bridge, new byte[32]);
+    List<NVRamScore> scores = parser.parseScores(data, "tfcp_1018", true);
+    assertEquals(5, scores.size());
+    assertEquals("A B", scores.get(0).getInitials());
+    assertEquals(4000000000L, scores.get(0).getScore());
+    assertEquals(0L, scores.get(4).getScore());
+    assertEquals(scores, parser.parseScores(elgContainer(new int[]{0x8000}, bridge), "tfcp_1018", false));
+    Path file = tempDir.resolve("tfcp_1018.nv");
+    Files.write(file, data);
+    for (Locale locale : List.of(Locale.ENGLISH, Locale.GERMANY, Locale.FRANCE)) {
+      assertEquals(scores, parser.parseRaw("tfcp_1018", parser.getRaw("tfcp_1018", file.toFile(), locale), locale, true));
+    }
+    assertTrue(Arrays.equals(data, Files.readAllBytes(file)));
+  }
+
+  @Test
+  void elgRejectsMalformedAndUnknownLayouts() throws Exception {
+    byte[] bridge = elgBridge();
+    byte[] valid = elgContainer(new int[]{0x8000}, bridge);
+    byte[] erased = new byte[64];
+    Arrays.fill(erased, (byte) 0xff);
+    for (byte[] invalid : List.of(Arrays.copyOf(valid, valid.length - 1), Arrays.copyOf(valid, valid.length + 1),
+        elgContainer(new int[]{0x8000, 0x8000}, bridge, bridge),
+        elgContainer(new int[]{0x8000}, new byte[63]),
+        elgContainer(new int[]{0x8000}, erased),
+        elgContainer(new int[]{0x8000}, new byte[64]),
+        elgContainer(new int[]{0x50}, bridge),
+        elgContainer(new int[]{0x8000, 0x50}, bridge, new byte[0]),
+        container(blob("XYZ", 1000, 32)))) {
+      assertThrows(IOException.class, () -> parser.parseScores(invalid, "tfcp_1018", true));
+    }
+    assertThrows(IOException.class, () -> parser.parseScores(valid, "avscp_103", true));
+    assertThrows(IOException.class, () -> parser.parseScores(valid, null, true));
+  }
+
+  private static byte[] wweBlob(long top, long combos) {
+    ByteBuffer out = buffer(12044);
+    int[] offsets = {0xd24, 0xd04, 0xce4, 0xcc4, 0xca4, 0xc84};
+    for (int i = 0; i < offsets.length; i++) {
+      int start = offsets[i];
+      out.position(start);
+      out.put("XYZ".getBytes(StandardCharsets.US_ASCII));
+      out.position(start + 24);
+      out.putInt((int) (i == 5 ? combos : top - i));
+      int sum = 0;
+      for (int p = start; p < start + 28; p++) {
+        sum += out.get(p) & 0xff;
+      }
+      out.putShort((short) ~sum);
+    }
+    wweChecksum(out.array());
+    return out.array();
+  }
+
+  private static void wweChecksum(byte[] blob) {
+    int sum = 0;
+    for (int i = 0; i < blob.length - 4; i++) {
+      sum += blob[i] & 0xff;
+    }
+    ByteBuffer.wrap(blob).order(ByteOrder.LITTLE_ENDIAN).putInt(blob.length - 4, ~sum);
+  }
+
+  private static byte[] wweContainer(String[] revisions, byte[]... blobs) {
+    ByteArrayOutputStream fs = new ByteArrayOutputStream();
+    fs.writeBytes(new byte[]{'S', '1', 'N', 'V', 1});
+    for (int i = 0; i < revisions.length; i++) {
+      writeFile(fs, "/data/wwe-g1-1.35.0.r." + revisions[i], blobs[i]);
+    }
+    return buffer(9 + fs.size()).put(new byte[]{'S','1','S','T',1}).putInt(fs.size()).put(fs.toByteArray()).array();
+  }
+
+  private static byte[] elgBridge() {
+    ByteBuffer bridge = buffer(64);
+    for (int i = 0; i < 5; i++) {
+      bridge.position(11 + i * 7);
+      bridge.put("A B".getBytes(StandardCharsets.US_ASCII));
+      bridge.putInt((int) (i == 4 ? 0 : 4000000000L - i));
+    }
+    return bridge.array();
+  }
+
+  private static byte[] elgContainer(int[] devices, byte[]... blobs) {
+    ByteArrayOutputStream payload = new ByteArrayOutputStream();
+    for (int i = 0; i < devices.length; i++) {
+      payload.writeBytes(buffer(6).putShort((short) devices[i]).putInt(blobs[i].length).array());
+      payload.writeBytes(blobs[i]);
+    }
+    return buffer(18 + payload.size()).put(new byte[]{'S','1','S','T',1}).putInt(5)
+        .put(new byte[]{'S','1','N','V',1}).putInt(payload.size()).put(payload.toByteArray()).array();
+  }
+
   //---------------------------------------- synthetic files
 
   private static ByteBuffer buffer(int size) {

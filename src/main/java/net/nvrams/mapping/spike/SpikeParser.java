@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -26,14 +27,16 @@ import net.nvrams.mapping.NVRamScore;
  * Parser for Stern SPIKE-1 .nv files.
  * Ported from PinRead 0.6.3 (https://github.com/buffdriver/PinRead), MIT License, Copyright (c) 2026 PinRead contributors.
  *
- * The file contains a small filesystem with several numbered generations of the score block.
- * The newest generation with valid checksums is used.
+ * Supported layouts: LKRAM generations, WrestleMania versioned saves and ELG bridge EEPROM.
+ * Versioned saves use the highest numbered valid copy. ELG score integrity is unverified.
+ * Expanded layouts ported from the approved PinRead baseline 0396f39 (MIT).
  */
 public class SpikeParser implements NVRamParser {
   private final static Logger LOG = LoggerFactory.getLogger(SpikeParser.class);
 
   private static final Set<String> SUPPORTED_ROMS = Set.of(
-      "gbust_117", "gbust_117h", "got_137", "got_137h", "kiss15_141", "kiss15_141h", "pabst_101", "wnbjm_155");
+      "gbust_117", "gbust_117h", "got_137", "got_137h", "kiss15_141", "kiss15_141h", "pabst_101", "wnbjm_155",
+      "primus_103", "wwe_135", "tfcp_1018");
 
   private static final String GRAND_CHAMPION = "GRAND CHAMPION";
   private static final String HIGHEST_SCORES = "HIGHEST SCORES";
@@ -45,6 +48,15 @@ public class SpikeParser implements NVRamParser {
   private static final byte[] SCORES_MAGIC = {(byte) 0xdd, 0x20, 0x04, (byte) 0xee};
 
   private static final Pattern GENERATION_PATH = Pattern.compile("(/data/nv/[^/]+/LKRAM)/([0-9]{8})");
+
+  private static final String WWE_PREFIX = "/data/wwe-g1-1.35.0.r.";
+  private static final Pattern WWE_REVISION = Pattern.compile("[0-9]{1,8}");
+  private static final int WWE_SIZE = 12044;
+  private static final int[] WWE_OFFSETS = {0x0d24, 0x0d04, 0x0ce4, 0x0cc4, 0x0ca4, 0x0c84};
+  private static final String COMBO_CHAMPION = "COMBO CHAMPION";
+  private static final int ELG_BRIDGE = 0x8000;
+  private static final int ELG_SIZE = 64;
+  private static final int ELG_SCORE_OFFSET = 11;
 
   private static final int NAME_LENGTH = 24;
   /** Slot 0 is unused, 1 is the grand champion, 2-5 the high scores. Known later slots are mapped per ROM. */
@@ -88,12 +100,13 @@ public class SpikeParser implements NVRamParser {
 
   private static boolean isChampionship(String rom, String label) {
     ChampionshipLayout layout = championshipLayout(rom);
-    return layout != null && Arrays.asList(layout.labels()).contains(label);
+    return ("wwe_135".equals(rom) && COMBO_CHAMPION.equals(label))
+        || (layout != null && Arrays.asList(layout.labels()).contains(label));
   }
 
   private static String championshipSuffix(String label, long value) {
     return switch (label) {
-      case "CITY COMBO CHAMPION" -> value == 1 ? "COMBO" : "COMBOS";
+      case "CITY COMBO CHAMPION", COMBO_CHAMPION -> value == 1 ? "COMBO" : "COMBOS";
       case "LOOPIN SUPERS CHAMPION" -> value == 1 ? "LOOP" : "LOOPS";
       default -> null;
     };
@@ -193,6 +206,12 @@ public class SpikeParser implements NVRamParser {
 
   List<NVRamScore> parseScores(byte[] data, String rom, boolean parseAll) throws IOException {
     Map<String, byte[]> files = readFiles(data);
+    if ("wwe_135".equals(rom)) {
+      return readWwe(files, parseAll);
+    }
+    if ("tfcp_1018".equals(rom)) {
+      return readElg(data, files);
+    }
 
     String folder = null;
     TreeMap<Integer, String> generations = new TreeMap<>();
@@ -218,6 +237,128 @@ public class SpikeParser implements NVRamParser {
       }
     }
     throw new IOException("No valid SPIKE score block found");
+  }
+
+  /** WrestleMania uses numbered files rather than LKRAM. */
+  private List<NVRamScore> readWwe(Map<String, byte[]> files, boolean parseAll) throws IOException {
+    TreeMap<Integer, String> revisions = new TreeMap<>();
+    for (String path : files.keySet()) {
+      if (GENERATION_PATH.matcher(path).matches()) {
+        throw new IOException("Conflicting LKRAM and WrestleMania save layouts");
+      }
+      if (path.startsWith(WWE_PREFIX)) {
+        String revision = path.substring(WWE_PREFIX.length());
+        if (!WWE_REVISION.matcher(revision).matches()) {
+          throw new IOException("Unsupported WrestleMania revision name");
+        }
+        if (revisions.put(Integer.valueOf(revision), path) != null) {
+          throw new IOException("Duplicate numeric WrestleMania revision");
+        }
+      }
+    }
+    for (String path : revisions.descendingMap().values()) {
+      try {
+        return readWweBlock(files.get(path), parseAll);
+      }
+      catch (IOException e) {
+        LOG.warn("Ignoring WrestleMania save {}, scores may be outdated: {}", path, e.getMessage());
+      }
+    }
+    throw new IOException("No valid WrestleMania score revision");
+  }
+
+  private List<NVRamScore> readWweBlock(byte[] blob, boolean parseAll) throws IOException {
+    if (blob.length != WWE_SIZE) {
+      throw new IOException("Unexpected WrestleMania save size");
+    }
+    long sum = readUInt(blob, blob.length - 4, 4);
+    for (int i = 0; i < blob.length - 4; i++) {
+      sum += blob[i] & 0xff;
+    }
+    if ((sum & 0xffffffffL) != 0xffffffffL) {
+      throw new IOException("WrestleMania file checksum mismatch");
+    }
+    List<NVRamScore> scores = new ArrayList<>();
+    for (int i = 0; i < WWE_OFFSETS.length; i++) {
+      byte[] record = slice(blob, WWE_OFFSETS[i], 32);
+      if (isEmpty(record)) {
+        continue;
+      }
+      int slot = i + 1;
+      checkRecord(record, 28, slot);
+      String name = readName(record, slot);
+      long value = readUInt(record, 24, 4);
+      if (slot <= LAST_RANKED_SLOT) {
+        scores.add(ranked(name, value, slot));
+      }
+      else if (parseAll) {
+        NVRamScore score = new NVRamScore(name, value, -1, COMBO_CHAMPION);
+        score.setSuffix(championshipSuffix(COMBO_CHAMPION, value));
+        scores.add(score);
+      }
+    }
+    return scores;
+  }
+
+  /** S1ST v1 EEPROM section: LE uint32 length, then repeated LE uint16 device ID,
+   * LE uint32 payload length and payload. The ELG bridge is device 0x8000.
+   * The game-level checksum and non-default scores remain unverified.
+   */
+  private List<NVRamScore> readElg(byte[] data, Map<String, byte[]> files) throws IOException {
+    if (!files.isEmpty()) {
+      throw new IOException("Unexpected embedded filesystem for Transformers ELG");
+    }
+    int pos = (int) (9 + readUInt(data, 5, 4));
+    long length = readUInt(data, pos, 4);
+    pos += 4;
+    if (pos + length != data.length) {
+      throw new IOException("Invalid SPIKE EEPROM section length");
+    }
+    Set<Integer> seen = new HashSet<>();
+    byte[] bridge = null;
+    while (pos < data.length) {
+      int device = (int) readUInt(data, pos, 2);
+      long size = readUInt(data, pos + 2, 4);
+      pos += 6;
+      if (size == 0 || size > data.length - pos) {
+        throw new IOException("Invalid SPIKE EEPROM payload length");
+      }
+      if (!seen.add(device)) {
+        throw new IOException("Duplicate SPIKE EEPROM device");
+      }
+      if (device == ELG_BRIDGE) {
+        if (size != ELG_SIZE) {
+          throw new IOException("Expected 64-byte ELG bridge EEPROM");
+        }
+        bridge = slice(data, pos, size);
+      }
+      pos += (int) size;
+    }
+    if (bridge == null) {
+      throw new IOException("Missing ELG bridge EEPROM");
+    }
+    List<NVRamScore> scores = new ArrayList<>();
+    for (int slot = 1; slot <= LAST_RANKED_SLOT; slot++) {
+      int off = ELG_SCORE_OFFSET + (slot - 1) * 7;
+      for (int i = off; i < off + 3; i++) {
+        if (bridge[i] < 32 || bridge[i] > 126) {
+          throw new IOException("Invalid ELG initials at slot " + slot);
+        }
+      }
+      String name = new String(bridge, off, 3, StandardCharsets.US_ASCII);
+      if (name.isBlank()) {
+        throw new IOException("Uninitialized ELG initials at slot " + slot);
+      }
+      scores.add(ranked(name, readUInt(bridge, off + 3, 4), slot));
+    }
+    LOG.warn("Transformers ELG score integrity checksum is unverified; mapping validated against factory display only");
+    return scores;
+  }
+
+  private static NVRamScore ranked(String name, long value, int slot) {
+    return slot == 1
+        ? new NVRamScore(name, value, -1, GRAND_CHAMPION)
+        : new NVRamScore(name, value, slot - 1, HIGHEST_SCORES);
   }
 
   private Map<String, byte[]> readFiles(byte[] data) throws IOException {
