@@ -108,6 +108,80 @@ class SpikeParserTest extends BaseParserTest {
     assertThrows(IOException.class, () -> parser.parseRaw("got_137h", lines, Locale.GERMANY, false));
   }
 
+  @Test
+  void championshipsForBothEditionsAndRankedOnlyCompatibility() throws Exception {
+    String[][] layouts = {
+        {"kiss15_141", "KISS", "10"}, {"kiss15_141h", "KISS_LE", "10"},
+        {"gbust_117", "ghostbusters_pro", "15"}, {"gbust_117h", "ghostbusters_le", "15"},
+        {"got_137", "GOT", "18"}, {"got_137h", "GOT_LE", "18"}
+    };
+    List<String> kiss = List.of("CITY COMBO CHAMPION", "HEAVEN'S ON FIRE CHAMPION",
+        "KISS ARMY CHAMPION", "ROCK CITY CHAMPION");
+    List<String> gb = List.of("GOZER CHAMPION", "TERROR DOG CHAMPION", "SUPER JACKPOT CHAMPION",
+        "LOOPIN SUPERS CHAMPION", "STORAGE FACILITY CHAMPION", "MASS HYSTERIA CHAMPION",
+        "MIDNIGHT MADNESS CHAMPION", "ARE YOU A GOD? CHAMPION", "GOD MODE CHAMPION");
+    List<String> got = List.of("TARGARYEN CHAMPION", "STARK CHAMPION", "BARATHEON CHAMPION",
+        "LANNISTER CHAMPION", "GREYJOY CHAMPION", "TYRELL CHAMPION", "MARTELL CHAMPION",
+        "WINTER IS COMING CHAMPION", "WINTER HAS COME CHAMPION", "HAND OF THE KING CHAMPION",
+        "IRON THRONE CHAMPION", "MIDNIGHT MADNESS CHAMPION");
+    for (String[] layout : layouts) {
+      String rom = layout[0];
+      int count = Integer.parseInt(layout[2]);
+      List<String> labels = count == 10 ? kiss : count == 15 ? gb : got;
+      for (long quantity : List.of(0L, 1L, 7L)) {
+        byte[] data = containerFor(layout[1], blob("R2 D2", 123456789L, 40, count, quantity));
+        List<NVRamScore> scores = parser.parseScores(data, rom, true);
+        assertEquals(count - 1, scores.size());
+        assertEquals(labels, scores.subList(5, scores.size()).stream().map(NVRamScore::getLabel).toList());
+        assertEquals(5, parser.parseScores(data, rom, false).size());
+        for (NVRamScore score : scores.subList(5, scores.size())) {
+          assertEquals(-1, score.getPosition());
+          if (score.getLabel().equals("CITY COMBO CHAMPION")) {
+            assertEquals(quantity, score.getScore());
+            assertEquals(quantity == 1 ? "COMBO" : "COMBOS", score.getSuffix());
+          }
+          else if (score.getLabel().equals("LOOPIN SUPERS CHAMPION")) {
+            assertEquals(quantity, score.getScore());
+            assertEquals(quantity == 1 ? "LOOP" : "LOOPS", score.getSuffix());
+          }
+          else {
+            assertEquals(null, score.getSuffix());
+          }
+        }
+        Path file = tempDir.resolve(rom + ".nv");
+        Files.write(file, data);
+        for (Locale locale : List.of(Locale.ENGLISH, Locale.GERMANY, Locale.FRANCE)) {
+          List<String> raw = parser.getRaw(rom, file.toFile(), locale);
+          List<NVRamScore> roundtrip = parser.parseRaw(rom, raw, locale, true);
+          assertEquals(scores, roundtrip);
+          assertEquals(labels, roundtrip.subList(5, roundtrip.size()).stream().map(NVRamScore::getLabel).toList());
+          assertEquals(scores.stream().map(NVRamScore::getSuffix).toList(),
+              roundtrip.stream().map(NVRamScore::getSuffix).toList());
+          assertEquals(5, parser.parseRaw(rom, raw, locale, false).size());
+        }
+      }
+    }
+  }
+
+  @Test
+  void championshipGatesAndFallback() throws Exception {
+    byte[] good = blob("ABC", 123456L, 40, 10, 2);
+    assertEquals(5, parser.parseScores(containerFor("KISS_LE", good), "kiss15_141", true).size());
+    assertEquals(5, parser.parseScores(containerFor("KISS", good), "unknown", true).size());
+    assertEquals(5, parser.parseScores(containerFor("KISS", blob("ABC", 123456L, 32, 10, 2)),
+        "kiss15_141", true).size());
+    assertEquals(5, parser.parseScores(containerFor("KISS", blob("ABC", 123456L, 40, 11, 2)),
+        "kiss15_141", true).size());
+    byte[] corrupt = good.clone();
+    corrupt[28 + 6 * 40] ^= 1;
+    List<NVRamScore> scores = parser.parseScores(containerFor("KISS", good, corrupt), "kiss15_141", true);
+    assertEquals(9, scores.size());
+    assertEquals(2L, scores.get(5).getScore());
+    assertThrows(IOException.class, () -> parser.parseScores(containerFor("KISS", corrupt), "kiss15_141", false));
+    assertThrows(IOException.class, () -> parser.parseRaw("got_137",
+        List.of("CITY COMBO CHAMPION", "ABC   2 COMBOS"), Locale.ENGLISH, true));
+  }
+
   //---------------------------------------- synthetic files
 
   private static ByteBuffer buffer(int size) {
@@ -115,16 +189,20 @@ class SpikeParserTest extends BaseParserTest {
   }
 
   private static byte[] blob(String name, long topScore, int stride) {
-    ByteBuffer out = buffer(28 + stride * 6);
-    out.put("NFI2".getBytes()).putInt(20 + stride * 6);
-    out.put("NMEM".getBytes()).putInt(12 + stride * 6);
-    out.put(new byte[] {(byte) 0xdd, 0x20, 0x04, (byte) 0xee}).putInt(stride).putInt(6);
-    for (int slot = 1; slot <= 5; slot++) {
+    return blob(name, topScore, stride, 6, 0);
+  }
+
+  private static byte[] blob(String name, long topScore, int stride, int count, long quantity) {
+    ByteBuffer out = buffer(28 + stride * count);
+    out.put("NFI2".getBytes(StandardCharsets.US_ASCII)).putInt(20 + stride * count);
+    out.put("NMEM".getBytes(StandardCharsets.US_ASCII)).putInt(12 + stride * count);
+    out.put(new byte[] {(byte) 0xdd, 0x20, 0x04, (byte) 0xee}).putInt(stride).putInt(count);
+    for (int slot = 1; slot < count; slot++) {
       int start = 28 + slot * stride;
       out.position(start);
       out.put(name.getBytes(StandardCharsets.US_ASCII));
       out.position(start + 24);
-      long score = topScore - slot + 1;
+      long score = slot >= 6 && (slot == 6 || slot == 9) ? quantity : topScore - slot + 1;
       if (stride == 32) {
         out.putInt((int) score);
       }
@@ -141,10 +219,14 @@ class SpikeParserTest extends BaseParserTest {
   }
 
   private static byte[] container(byte[]... blobs) {
+    return containerFor("test", blobs);
+  }
+
+  private static byte[] containerFor(String namespace, byte[]... blobs) {
     ByteArrayOutputStream fs = new ByteArrayOutputStream();
     fs.writeBytes(new byte[] {'S', '1', 'N', 'V', 1});
     for (int i = 0; i < blobs.length; i++) {
-      String path = String.format("/data/nv/test/LKRAM/%08d", i);
+      String path = String.format(Locale.ROOT, "/data/nv/%s/LKRAM/%08d", namespace, i);
       CRC32 crc = new CRC32();
       crc.update(blobs[i]);
       writeFile(fs, path, blobs[i]);

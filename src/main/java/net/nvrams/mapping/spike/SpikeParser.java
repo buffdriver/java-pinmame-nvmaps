@@ -47,8 +47,58 @@ public class SpikeParser implements NVRamParser {
   private static final Pattern GENERATION_PATH = Pattern.compile("(/data/nv/[^/]+/LKRAM)/([0-9]{8})");
 
   private static final int NAME_LENGTH = 24;
-  /** Slot 0 is unused, 1 is the grand champion, 2-5 the high scores. The meaning of later slots is unknown. */
+  /** Slot 0 is unused, 1 is the grand champion, 2-5 the high scores. Known later slots are mapped per ROM. */
   private static final int LAST_RANKED_SLOT = 5;
+
+  // PinRead championship research, approved baseline dbd5915 (MIT).
+  // https://github.com/buffdriver/PinRead/tree/baseline/spike1-championships
+  // Arrays are indexed by physical slot minus six, not by display position.
+  private static final String[] KISS = {
+      "CITY COMBO CHAMPION", "HEAVEN'S ON FIRE CHAMPION", "KISS ARMY CHAMPION", "ROCK CITY CHAMPION"
+  };
+  private static final String[] GHOSTBUSTERS = {
+      "GOZER CHAMPION", "TERROR DOG CHAMPION", "SUPER JACKPOT CHAMPION", "LOOPIN SUPERS CHAMPION",
+      "STORAGE FACILITY CHAMPION", "MASS HYSTERIA CHAMPION", "MIDNIGHT MADNESS CHAMPION",
+      "ARE YOU A GOD? CHAMPION", "GOD MODE CHAMPION"
+  };
+  private static final String[] GOT = {
+      "TARGARYEN CHAMPION", "STARK CHAMPION", "BARATHEON CHAMPION", "GREYJOY CHAMPION",
+      "LANNISTER CHAMPION", "MARTELL CHAMPION", "TYRELL CHAMPION", "WINTER IS COMING CHAMPION",
+      "WINTER HAS COME CHAMPION", "HAND OF THE KING CHAMPION", "IRON THRONE CHAMPION",
+      "MIDNIGHT MADNESS CHAMPION"
+  };
+  // Midnight Madness is not observed in attract mode and is appended by convention.
+  private static final int[] GOT_ORDER = {6, 7, 8, 10, 9, 12, 11, 13, 14, 15, 16, 17};
+  private record ChampionshipLayout(String namespace, String[] labels) {}
+
+  private static ChampionshipLayout championshipLayout(String rom) {
+    if (rom == null) {
+      return null;
+    }
+    return switch (rom) {
+      case "kiss15_141" -> new ChampionshipLayout("KISS", KISS);
+      case "kiss15_141h" -> new ChampionshipLayout("KISS_LE", KISS);
+      case "gbust_117" -> new ChampionshipLayout("ghostbusters_pro", GHOSTBUSTERS);
+      case "gbust_117h" -> new ChampionshipLayout("ghostbusters_le", GHOSTBUSTERS);
+      case "got_137" -> new ChampionshipLayout("GOT", GOT);
+      case "got_137h" -> new ChampionshipLayout("GOT_LE", GOT);
+      default -> null;
+    };
+  }
+
+  private static boolean isChampionship(String rom, String label) {
+    ChampionshipLayout layout = championshipLayout(rom);
+    return layout != null && Arrays.asList(layout.labels()).contains(label);
+  }
+
+  private static String championshipSuffix(String label, long value) {
+    return switch (label) {
+      case "CITY COMBO CHAMPION" -> value == 1 ? "COMBO" : "COMBOS";
+      case "LOOPIN SUPERS CHAMPION" -> value == 1 ? "LOOP" : "LOOPS";
+      default -> null;
+    };
+  }
+
 
   public Set<String> getSupportedRoms() {
     return SUPPORTED_ROMS;
@@ -61,7 +111,7 @@ public class SpikeParser implements NVRamParser {
 
   @Override
   public List<NVRamScore> parseNvRam(String rom, File nvRam, Locale locale, boolean parseAll) throws IOException {
-    return parseScores(Files.readAllBytes(nvRam.toPath()));
+    return parseScores(Files.readAllBytes(nvRam.toPath()), rom, parseAll);
   }
 
   @Override
@@ -95,13 +145,16 @@ public class SpikeParser implements NVRamParser {
       }
       else if (expectLabel) {
         label = line.trim();
-        if (!GRAND_CHAMPION.equals(label) && !HIGHEST_SCORES.equals(label)) {
+        if (!GRAND_CHAMPION.equals(label) && !HIGHEST_SCORES.equals(label) && !isChampionship(rom, label)) {
           throw new IOException("Unknown section '" + label + "', the text was not created from a SPIKE nvram");
         }
         expectLabel = false;
       }
       else {
-        scores.add(parseRawLine(line, label));
+        NVRamScore score = parseRawLine(line, label);
+        if (parseAll || !isChampionship(rom, label)) {
+          scores.add(score);
+        }
       }
     }
     return scores;
@@ -127,6 +180,7 @@ public class SpikeParser implements NVRamParser {
       throw new IOException("Missing score in line '" + line + "'");
     }
     NVRamScore score = new NVRamScore(name, Long.valueOf(digits), position, label);
+    score.setSuffix(championshipSuffix(label, score.getScore()));
     score.setRawScore(line);
     return score;
   }
@@ -134,6 +188,10 @@ public class SpikeParser implements NVRamParser {
   //---------------------------------------- binary format
 
   List<NVRamScore> parseScores(byte[] data) throws IOException {
+    return parseScores(data, null, false);
+  }
+
+  List<NVRamScore> parseScores(byte[] data, String rom, boolean parseAll) throws IOException {
     Map<String, byte[]> files = readFiles(data);
 
     String folder = null;
@@ -153,7 +211,7 @@ public class SpikeParser implements NVRamParser {
       try {
         byte[] blob = files.get(path);
         checkCrc(blob, files.get(path + ".crc32"));
-        return readScoreBlock(blob);
+        return readScoreBlock(blob, rom, path, parseAll);
       }
       catch (IOException e) {
         LOG.warn("Ignoring SPIKE save {}, scores may be outdated: {}", path, e.getMessage());
@@ -204,7 +262,7 @@ public class SpikeParser implements NVRamParser {
     }
   }
 
-  private List<NVRamScore> readScoreBlock(byte[] blob) throws IOException {
+  private List<NVRamScore> readScoreBlock(byte[] blob, String rom, String path, boolean parseAll) throws IOException {
     if (!matches(blob, 0, BLOB_MAGIC) || readUInt(blob, 4, 4) + 8 != blob.length) {
       throw new IOException("Invalid score file header");
     }
@@ -231,7 +289,12 @@ public class SpikeParser implements NVRamParser {
 
     int scoreLength = stride == 32 ? 4 : 8;
     List<NVRamScore> scores = new ArrayList<>();
-    // the records after the ranked ones are still validated
+    ChampionshipLayout layout = championshipLayout(rom);
+    boolean includeChampionships = parseAll && layout != null && stride == 40
+        && count == 6 + layout.labels().length
+        && path.startsWith("/data/nv/" + layout.namespace() + "/LKRAM/");
+    Map<Integer, NVRamScore> championships = new LinkedHashMap<>();
+    // All populated records are validated, even when only ranked scores are requested.
     for (int slot = 0; slot < count; slot++) {
       byte[] record = slice(blob, block + 20 + slot * (int) stride, stride);
       if (isEmpty(record)) {
@@ -245,6 +308,23 @@ public class SpikeParser implements NVRamParser {
             ? new NVRamScore(name, score, -1, GRAND_CHAMPION)
             : new NVRamScore(name, score, slot - 1, HIGHEST_SCORES));
       }
+      else if (includeChampionships && slot >= 6) {
+        long value = readUInt(record, NAME_LENGTH, scoreLength);
+        String label = layout.labels()[slot - 6];
+        NVRamScore score = new NVRamScore(name, value, -1, label);
+        score.setSuffix(championshipSuffix(label, value));
+        championships.put(slot, score);
+      }
+    }
+    if (includeChampionships && layout.labels() == GOT) {
+      for (int slot : GOT_ORDER) {
+        if (championships.containsKey(slot)) {
+          scores.add(championships.get(slot));
+        }
+      }
+    }
+    else {
+      scores.addAll(championships.values());
     }
     return scores;
   }
