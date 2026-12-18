@@ -13,9 +13,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.zip.CRC32;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,11 +21,15 @@ import org.slf4j.LoggerFactory;
 import net.nvrams.mapping.NVRamParser;
 import net.nvrams.mapping.NVRamScore;
 
+import static net.nvrams.mapping.spike.SpikeContainer.readUInt;
+import static net.nvrams.mapping.spike.SpikeContainer.slice;
+
 /**
  * Parser for Stern SPIKE-1 .nv files.
  * Ported from PinRead 0.6.3 (https://github.com/buffdriver/PinRead), MIT License, Copyright (c) 2026 PinRead contributors.
  *
  * Supported layouts: LKRAM generations, WrestleMania versioned saves and ELG bridge EEPROM.
+ * The container itself is read by {@link SpikeContainer}.
  * Versioned saves use the highest numbered valid copy. ELG score integrity is unverified.
  * Expanded layouts ported from the approved PinRead baseline 0396f39 (MIT).
  */
@@ -41,13 +43,8 @@ public class SpikeParser implements NVRamParser {
   private static final String GRAND_CHAMPION = "GRAND CHAMPION";
   private static final String HIGHEST_SCORES = "HIGHEST SCORES";
 
-  private static final byte[] CONTAINER_MAGIC = {'S', '1', 'S', 'T', 1};
-  private static final byte[] FILESYSTEM_MAGIC = {'S', '1', 'N', 'V', 1};
-  private static final byte[] BLOB_MAGIC = {'N', 'F', 'I', '2'};
-  private static final byte[] BLOCK_MAGIC = {'N', 'M', 'E', 'M'};
-  private static final byte[] SCORES_MAGIC = {(byte) 0xdd, 0x20, 0x04, (byte) 0xee};
-
-  private static final Pattern GENERATION_PATH = Pattern.compile("(/data/nv/[^/]+/LKRAM)/([0-9]{8})");
+  private static final String LKRAM = "LKRAM";
+  private static final long SCORES_CHUNK = 0xEE0420DDL;
 
   private static final String WWE_PREFIX = "/data/wwe-g1-1.35.0.r.";
   private static final Pattern WWE_REVISION = Pattern.compile("[0-9]{1,8}");
@@ -205,31 +202,18 @@ public class SpikeParser implements NVRamParser {
   }
 
   List<NVRamScore> parseScores(byte[] data, String rom, boolean parseAll) throws IOException {
-    Map<String, byte[]> files = readFiles(data);
+    SpikeContainer container = SpikeContainer.read(data);
     if ("wwe_135".equals(rom)) {
-      return readWwe(files, parseAll);
+      return readWwe(container, parseAll);
     }
     if ("tfcp_1018".equals(rom)) {
-      return readElg(data, files);
+      return readElg(data, container);
     }
 
-    String folder = null;
-    TreeMap<Integer, String> generations = new TreeMap<>();
-    for (String path : files.keySet()) {
-      Matcher m = GENERATION_PATH.matcher(path);
-      if (m.matches()) {
-        if (folder != null && !folder.equals(m.group(1))) {
-          throw new IOException("Multiple SPIKE score folders, cannot determine the latest scores");
-        }
-        folder = m.group(1);
-        generations.put(Integer.valueOf(m.group(2)), path);
-      }
-    }
-
-    for (String path : generations.descendingMap().values()) {
+    // scores are not lost by an invalid newest generation, an older valid one is used
+    for (String path : container.generations(LKRAM).paths().descendingMap().values()) {
       try {
-        byte[] blob = files.get(path);
-        checkCrc(blob, files.get(path + ".crc32"));
+        byte[] blob = container.verified(path).data();
         return readScoreBlock(blob, rom, path, parseAll);
       }
       catch (IOException e) {
@@ -240,12 +224,12 @@ public class SpikeParser implements NVRamParser {
   }
 
   /** WrestleMania uses numbered files rather than LKRAM. */
-  private List<NVRamScore> readWwe(Map<String, byte[]> files, boolean parseAll) throws IOException {
+  private List<NVRamScore> readWwe(SpikeContainer container, boolean parseAll) throws IOException {
+    if (!container.generations(LKRAM).isEmpty()) {
+      throw new IOException("Conflicting LKRAM and WrestleMania save layouts");
+    }
     TreeMap<Integer, String> revisions = new TreeMap<>();
-    for (String path : files.keySet()) {
-      if (GENERATION_PATH.matcher(path).matches()) {
-        throw new IOException("Conflicting LKRAM and WrestleMania save layouts");
-      }
+    for (String path : container.files().keySet()) {
       if (path.startsWith(WWE_PREFIX)) {
         String revision = path.substring(WWE_PREFIX.length());
         if (!WWE_REVISION.matcher(revision).matches()) {
@@ -258,7 +242,7 @@ public class SpikeParser implements NVRamParser {
     }
     for (String path : revisions.descendingMap().values()) {
       try {
-        return readWweBlock(files.get(path), parseAll);
+        return readWweBlock(container.files().get(path).data(), parseAll);
       }
       catch (IOException e) {
         LOG.warn("Ignoring WrestleMania save {}, scores may be outdated: {}", path, e.getMessage());
@@ -304,11 +288,11 @@ public class SpikeParser implements NVRamParser {
    * LE uint32 payload length and payload. The ELG bridge is device 0x8000.
    * The game-level checksum and non-default scores remain unverified.
    */
-  private List<NVRamScore> readElg(byte[] data, Map<String, byte[]> files) throws IOException {
-    if (!files.isEmpty()) {
+  private List<NVRamScore> readElg(byte[] data, SpikeContainer container) throws IOException {
+    if (!container.isEmpty()) {
       throw new IOException("Unexpected embedded filesystem for Transformers ELG");
     }
-    int pos = (int) (9 + readUInt(data, 5, 4));
+    int pos = container.filesystemEnd();
     long length = readUInt(data, pos, 4);
     pos += 4;
     if (pos + length != data.length) {
@@ -361,65 +345,16 @@ public class SpikeParser implements NVRamParser {
         : new NVRamScore(name, value, slot - 1, HIGHEST_SCORES);
   }
 
-  private Map<String, byte[]> readFiles(byte[] data) throws IOException {
-    if (!matches(data, 0, CONTAINER_MAGIC) || !matches(data, 9, FILESYSTEM_MAGIC)) {
-      throw new IOException("Not a supported SPIKE-1 nvram file");
-    }
-    long end = 9 + readUInt(data, 5, 4);
-    if (end < 14 || end > data.length) {
-      throw new IOException("Invalid SPIKE filesystem length");
-    }
-
-    // only look at the filesystem, the container may have trailing data
-    byte[] fs = Arrays.copyOf(data, (int) end);
-    Map<String, byte[]> files = new LinkedHashMap<>();
-    int pos = 14;
-    while (pos < fs.length) {
-      long type = readUInt(fs, pos, 1);   // 1 = file, 2 = folder
-      int nameLength = (int) readUInt(fs, pos + 1, 2);
-      if ((type != 1 && type != 2) || nameLength == 0) {
-        throw new IOException("Invalid SPIKE filesystem entry");
-      }
-      String path = new String(slice(fs, pos + 3, nameLength), StandardCharsets.US_ASCII);
-      pos += 3 + nameLength;
-      long size = readUInt(fs, pos, 4);
-      byte[] content = slice(fs, pos + 4, size);
-      pos += 4 + content.length;
-      if (type == 2 && size != 0) {
-        throw new IOException("Invalid SPIKE folder entry " + path);
-      }
-      if (type == 1 && files.put(path, content) != null) {
-        throw new IOException("Duplicate SPIKE file " + path);
-      }
-    }
-    return files;
-  }
-
-  private void checkCrc(byte[] blob, byte[] expected) throws IOException {
-    CRC32 crc = new CRC32();
-    crc.update(blob);
-    if (expected == null || expected.length != 4 || readUInt(expected, 0, 4) != crc.getValue()) {
-      throw new IOException("CRC32 mismatch");
-    }
-  }
-
   private List<NVRamScore> readScoreBlock(byte[] blob, String rom, String path, boolean parseAll) throws IOException {
-    if (!matches(blob, 0, BLOB_MAGIC) || readUInt(blob, 4, 4) + 8 != blob.length) {
-      throw new IOException("Invalid score file header");
+    SpikeContainer.checkBlob(blob);
+    List<Integer> blocks = SpikeContainer.findSections(blob, "NMEM", SCORES_CHUNK);
+    if (blocks.size() > 1) {
+      throw new IOException("More than one score block");
     }
-
-    int block = -1;
-    for (int i = 0; i < blob.length; i++) {
-      if (matches(blob, i, BLOCK_MAGIC) && matches(blob, i + 8, SCORES_MAGIC)) {
-        if (block >= 0) {
-          throw new IOException("More than one score block");
-        }
-        block = i;
-      }
-    }
-    if (block < 0) {
+    if (blocks.isEmpty()) {
       throw new IOException("No score block");
     }
+    int block = blocks.get(0);
 
     long length = readUInt(blob, block + 4, 4);
     long stride = readUInt(blob, block + 12, 4);
@@ -501,29 +436,5 @@ public class SpikeParser implements NVRamParser {
       }
     }
     return true;
-  }
-
-  private static boolean matches(byte[] data, int offset, byte[] magic) {
-    return offset + magic.length <= data.length
-        && Arrays.equals(data, offset, offset + magic.length, magic, 0, magic.length);
-  }
-
-  private static byte[] slice(byte[] data, int offset, long length) throws IOException {
-    if (offset + length > data.length) {
-      throw new IOException("Truncated SPIKE data");
-    }
-    return Arrays.copyOfRange(data, offset, offset + (int) length);
-  }
-
-  /** Reads a little-endian unsigned integer */
-  private static long readUInt(byte[] data, int offset, int length) throws IOException {
-    if (offset + length > data.length) {
-      throw new IOException("Truncated SPIKE data");
-    }
-    long value = 0;
-    for (int i = length - 1; i >= 0; i--) {
-      value = (value << 8) | (data[offset + i] & 0xFF);
-    }
-    return value;
   }
 }

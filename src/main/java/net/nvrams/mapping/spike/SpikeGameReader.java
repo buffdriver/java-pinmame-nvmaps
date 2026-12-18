@@ -2,17 +2,17 @@ package net.nvrams.mapping.spike;
 
 import java.io.IOException;
 import java.math.BigInteger;
-import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.*;
-import java.util.regex.Pattern;
-import java.util.zip.CRC32;
+
+import net.nvrams.mapping.spike.SpikeContainer.Entry;
 
 /** Read-only experimental SPIKE-1 audits and last-game results.
  * Port of PinRead audit 0.1.1 and last-game 0.1.0 (MIT, Copyright 2026 PinRead contributors).
  * No result establishes cabinet user identity or authorizes achievements. Unlike the
  * leaderboard parser, the newest invalid generation is never silently replaced.
+ * The container is read by {@link SpikeContainer}.
  */
 public final class SpikeGameReader {
   private SpikeGameReader() {}
@@ -89,18 +89,12 @@ public final class SpikeGameReader {
   public record AuditSession(int beforeGeneration,int afterGeneration,int scoreBucketSlot,int durationBucketSlot,List<AuditChange> changes) {
     public AuditSession { changes=List.copyOf(changes); } public boolean achievementEligible(){return false;}
   }
-  private record Entry(int offset,byte[] data) {}
   private static void require(boolean test,String message) throws IOException { if(!test) throw new IOException(message); }
   private static Profile profile(String rom) throws IOException {
     Profile p=rom==null?null:PROFILES.get(rom); require(p!=null,"unsupported exact ROM profile"); return p;
   }
-  private static boolean tag(byte[] b,int p,String s) {
-    if(p<0||p>b.length-s.length())return false;
-    for(int i=0;i<s.length();i++)if((b[p+i]&255)!=s.charAt(i))return false; return true;
-  }
   private static long u(byte[] b,int p,int n) throws IOException {
-    require(p>=0&&n>=1&&n<=4&&p<=b.length-n,"truncated integer"); long v=0;
-    for(int i=n-1;i>=0;i--)v=(v<<8)|(b[p+i]&255); return v;
+    require(n>=1&&n<=4,"unsupported integer length"); return SpikeContainer.readUInt(b,p,n);
   }
   private static BigInteger wide(byte[] b,int p,int n) throws IOException {
     require(p>=0&&p<=b.length-n,"truncated score"); byte[] v=new byte[n]; for(int i=0;i<n;i++)v[n-1-i]=b[p+i];return new BigInteger(1,v);
@@ -109,39 +103,18 @@ public final class SpikeGameReader {
     try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(b));}
     catch(NoSuchAlgorithmException e){throw new IllegalStateException(e);}
   }
-  private static Map<String,Entry> files(byte[] b) throws IOException {
-    require(tag(b,0,"S1ST\1")&&tag(b,9,"S1NV\1"),"unsupported S1ST/S1NV version");
-    long end=9+u(b,5,4); require(end>=14&&end<=b.length,"invalid filesystem length");
-    Map<String,Entry> out=new LinkedHashMap<>(); Set<String> seen=new HashSet<>(); int p=14;
-    while(p<end){require(p+3L<=end,"truncated entry");long kind=u(b,p,1);int n=(int)u(b,p+1,2);p+=3;
-      require((kind==1||kind==2)&&n>0&&p+(long)n+4<=end,"invalid entry header");
-      for(int i=p;i<p+n;i++)require(b[i]>=0,"non-ASCII path");
-      String name=new String(b,p,n,StandardCharsets.US_ASCII);p+=n;long len=u(b,p,4);p+=4;
-      require(p+len<=end&&(kind!=2||len==0)&&seen.add(name),"invalid or duplicate entry");
-      if(kind==1)out.put(name,new Entry(p,Arrays.copyOfRange(b,p,p+(int)len)));p+=(int)len;
-    }return out;
-  }
-  private static TreeMap<Integer,String> paths(Map<String,Entry> files,Profile p,String area) throws IOException {
-    var pattern=Pattern.compile("(/data/nv/[^/]+/"+area+")/([0-9]{8})");
-    TreeMap<Integer,String> out=new TreeMap<>();String ns="/data/nv/"+p.namespace()+"/"+area;
-    for(String path:files.keySet()){var m=pattern.matcher(path);if(m.matches()){
-      require(ns.equals(m.group(1)),"namespace mismatch: expected "+ns+", found "+m.group(1));out.put(Integer.parseInt(m.group(2)),path);}}
-    require(!out.isEmpty(),"missing "+area+" namespace");return out;
-  }
-  private static void crc(byte[] b,Entry expected) throws IOException {
-    CRC32 crc=new CRC32();crc.update(b);require(expected!=null&&expected.data().length==4&&u(expected.data(),0,4)==crc.getValue(),"CRC32 mismatch");
-  }
-  private static void nfi(byte[] b) throws IOException {require(tag(b,0,"NFI2")&&u(b,4,4)+8==b.length,"invalid NFI2 header/length");}
-  private static List<Integer> hits(byte[] b,String tag,long id) throws IOException {
-    List<Integer> out=new ArrayList<>();for(int i=0;i<=b.length-12;i++)if(tag(b,i,tag)&&u(b,i+8,4)==id)out.add(i);return out;
+  private static TreeMap<Integer,String> paths(SpikeContainer c,Profile p,String area) throws IOException {
+    var g=c.generations(area);String ns="/data/nv/"+p.namespace()+"/"+area;
+    require(!g.isEmpty(),"missing "+area+" namespace");require(ns.equals(g.folder()),"namespace mismatch: expected "+ns+", found "+g.folder());
+    return new TreeMap<>(g.paths());
   }
   private static void block(byte[] b,String tag,long id,int off,int len) throws IOException {
-    require(hits(b,tag,id).equals(List.of(off)),"missing, duplicate or relocated block "+Long.toHexString(id));
+    require(SpikeContainer.findSections(b,tag,id).equals(List.of(off)),"missing, duplicate or relocated block "+Long.toHexString(id));
     require(off+8L+len<=b.length&&u(b,off+4,4)==len,"invalid block length");
   }
   private static int sum(byte[] b,int p,int n){int s=0;for(int i=p;i<p+n;i++)s+=b[i]&255;return s;}
   private static AuditSave parseAudit(Entry e,Profile p,int g) throws IOException {
-    byte[] b=e.data();nfi(b);var found=hits(b,"NMEM",0x242b9532L);require(found.size()==1,"missing or ambiguous audit block");int off=found.get(0),count=p.records();
+    byte[] b=e.data();SpikeContainer.checkBlob(b);var found=SpikeContainer.findSections(b,"NMEM",0x242b9532L);require(found.size()==1,"missing or ambiguous audit block");int off=found.get(0),count=p.records();
     require(off+20L+16L*count<=b.length&&u(b,off+4,4)==12+16L*count&&u(b,off+12,4)==16&&u(b,off+16,4)==count,"unexpected audit block dimensions");
     List<AuditRecord> records=new ArrayList<>();require(sum(b,off+20,16)==0,"reserved slot 0 is not zero");
     for(int i=1;i<count;i++){int o=off+20+16*i;long a=u(b,o,4),mid=u(b,o+4,4),c=u(b,o+8,4);int check=(int)u(b,o+12,2);
@@ -149,27 +122,27 @@ public final class SpikeGameReader {
       require(a==c&&u(b,o+14,2)==0,"duplicate/tail invariant failed at slot "+i);records.add(new AuditRecord(i,e.offset()+o,a,mid,c,check));}
     return new AuditSave(g,"/data/nv/"+p.namespace()+"/LKRAM",digest(b),records);
   }
-  private static AuditSnapshot audit(byte[] data,String rom,Profile p,Map<String,Entry> f) throws IOException {
-    var paths=paths(f,p,"LKRAM");var good=new TreeMap<Integer,AuditSave>();var bad=new ArrayList<Rejected>();
-    for(var e:paths.entrySet())try{Entry b=f.get(e.getValue());crc(b.data(),f.get(e.getValue()+".crc32"));good.put(e.getKey(),parseAudit(b,p,e.getKey()));}
+  private static AuditSnapshot audit(byte[] data,String rom,Profile p,SpikeContainer c) throws IOException {
+    var paths=paths(c,p,"LKRAM");var good=new TreeMap<Integer,AuditSave>();var bad=new ArrayList<Rejected>();
+    for(var e:paths.entrySet())try{good.put(e.getKey(),parseAudit(c.verified(e.getValue()),p,e.getKey()));}
     catch(IOException ex){bad.add(new Rejected(e.getKey(),ex.getMessage()));}
     return new AuditSnapshot(rom,digest(data),paths.lastKey(),good,bad);
   }
-  public static AuditSnapshot readAudits(byte[] data,String rom) throws IOException {Profile p=profile(rom);return audit(data,rom,p,files(data));}
+  public static AuditSnapshot readAudits(byte[] data,String rom) throws IOException {Profile p=profile(rom);return audit(data,rom,p,SpikeContainer.read(data));}
   private static PinSave parsePin(byte[] b,Profile p,int g) throws IOException {
-    require(b.length==p.size(),"PIN_NVRAM size mismatch");nfi(b);int co=p.count(),ac=p.acc(),so=p.scores(),w=p.width();
+    require(b.length==p.size(),"PIN_NVRAM size mismatch");SpikeContainer.checkBlob(b);int co=p.count(),ac=p.acc(),so=p.scores(),w=p.width();
     block(b,"NDAT",0xd252e2d4L,co,12);require(u(b,co+12,4)==1,"invalid player-count dimensions");int c=(int)u(b,co+16,1);
     block(b,"NDAT",0xc2cb0aedL,ac,24);require(u(b,ac+12,4)==16,"invalid accumulator dimensions");int o=ac+16;
     BigInteger total=wide(b,o,8);long n=u(b,o+8,4);require(((sum(b,o,12)+u(b,o+12,2))&65535)==65535&&u(b,o+14,2)==0,"invalid accumulator checksum/tail");
     require(c>=1&&c<=4,"invalid candidate player count");require(n!=0||total.signum()==0,"nonzero cumulative score with zero completed players");
     List<BigInteger> scores=null;if(w!=0){block(b,"NARR",0xfbb60f04L,so,12+4*w);require(u(b,so+12,4)==4&&u(b,so+16,4)==4*w,"invalid score array dimensions");scores=new ArrayList<>();for(int i=0;i<4;i++)scores.add(wide(b,so+20+i*w,w));}
-    else require(hits(b,"NARR",0xfbb60f04L).isEmpty(),"unexpected Ghostbusters score array; profile review needed");
+    else require(SpikeContainer.findSections(b,"NARR",0xfbb60f04L).isEmpty(),"unexpected Ghostbusters score array; profile review needed");
     return new PinSave(g,digest(b),c,total,n,scores);
   }
   public static Snapshot read(byte[] data,String rom) throws IOException {
-    Profile p=profile(rom);var f=files(data);var audit=audit(data,rom,p,f);audit.latest();var paths=paths(f,p,"PIN_NVRAM");
+    Profile p=profile(rom);var c=SpikeContainer.read(data);var audit=audit(data,rom,p,c);audit.latest();var paths=paths(c,p,"PIN_NVRAM");
     var good=new TreeMap<Integer,PinSave>();var bad=new ArrayList<Rejected>();
-    for(var e:paths.entrySet())try{byte[] b=f.get(e.getValue()).data();crc(b,f.get(e.getValue()+".crc32"));good.put(e.getKey(),parsePin(b,p,e.getKey()));}catch(IOException ex){bad.add(new Rejected(e.getKey(),ex.getMessage()));}
+    for(var e:paths.entrySet())try{byte[] b=c.verified(e.getValue()).data();good.put(e.getKey(),parsePin(b,p,e.getKey()));}catch(IOException ex){bad.add(new Rejected(e.getKey(),ex.getMessage()));}
     Snapshot s=new Snapshot(audit,paths.lastKey(),good,bad);s.latest();return s;
   }
   private static long range(AuditSave s,int lo,int hi){long n=0;for(int i=lo;i<hi;i++)n+=s.value(i);return n;}
