@@ -74,7 +74,7 @@ public class PinemhiRamParser implements NVRamParser {
 
     //force the same folder structure as for the Studio Server
     File commandFile = new File(pinemhiFolder, "PINemHi.exe");
-    List<String> commands = Arrays.asList("cmd.exe", "/c", commandFile.getName(), "-lr");
+    List<String> commands = Arrays.asList("cmd.exe", "/c", commandFile.getAbsolutePath(), "-lr");
 
     try {
       List<String> roms = execute(commands, commandFile.getParentFile());
@@ -189,7 +189,8 @@ public class PinemhiRamParser implements NVRamParser {
         }
       }
 
-      List<String> commands = Arrays.asList("cmd.exe", "/c", commandFile.getName(), ramName);
+      // absolute path, cmd does not search the working directory when NoDefaultCurrentDirectoryInExePath is set
+      List<String> commands = Arrays.asList("cmd.exe", "/c", commandFile.getAbsolutePath(), ramName);
       return execute(commands, commandFile.getParentFile());
     }
     finally {

@@ -32,7 +32,9 @@ class NVRamParserCompareTest {
           //needs updates in maps :
           "acd_170", "andretti", "barbwire", "kissc", "rescu911", "sfight2" , "smanve_100", "twd_156", "vlcno_ax"
         }, new String[] {
-          "abv106", "bsv103", "freddy", "gladiatr", "tf_180"
+          "abv106", "bsv103", "freddy", "gladiatr", "tf_180",
+          // new maps, same scores but numbered differently than pinemhi (e.g. grand champion is #1)
+          "abv105", "abv106r", "bbb109", "dalejr", "elvis", "gprix", "nascar", "rctycn", "rescu911"
         });
   }
 

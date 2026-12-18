@@ -36,7 +36,9 @@ class NVRamParsersTest {
   @Test
   public void compareNVsWithMapParser() throws Exception {
     doCompareNVs(mapParser, new String[] {
-      "andretti", "barbwire", "rescu911"
+      "andretti", "barbwire", "rescu911",
+      // fixture has the smanve_101 layout, the dedicated smanve_100 map reads other addresses
+      "smanve_100"
     });
   }
 

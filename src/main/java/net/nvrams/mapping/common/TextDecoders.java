@@ -114,7 +114,9 @@ public class TextDecoders {
       chars.add(byteVal == 91 ? ' ' : (char) byteVal);
     }
 
-    // Check if chars[4:] are all spaces and byteVals[3] == byteVals[2]
+    // After a name entry the last letter is repeated and the rest is padded with '[', e.g. "DADD[[[[[["
+    // Check if chars[4:] are all spaces, the padding starts with '[' and byteVals[3] == byteVals[2],
+    // so that a real 4 letter name padded with spaces ("BOBB      ") is kept
     boolean allSpacesFrom4 = true;
     for (int i = 4; i < chars.size(); i++) {
       if (chars.get(i) != ' ') {
@@ -122,7 +124,8 @@ public class TextDecoders {
         break;
       }
     }
-    if (allSpacesFrom4 && byteVals.size() >= 4 && byteVals.get(3).equals(byteVals.get(2))) {
+    boolean bracketPadding = byteVals.size() > 4 && byteVals.get(4) == 91;
+    if (allSpacesFrom4 && bracketPadding && byteVals.get(3).equals(byteVals.get(2))) {
       StringBuilder sb = new StringBuilder();
       for (int i = 0; i < 3; i++) {
         sb.append(chars.get(i));

@@ -136,15 +136,23 @@ public class NVRamMapParser implements NVRamParser {
 
     Iterator<String> linesIterator = lines.iterator();
     List<NVRamScore> scores = new ArrayList<>();
-    parseScoresRaw(scores, mapJson.getHighScores(), linesIterator, locale, parseAll);
+    boolean sectionRead = parseScoresRaw(scores, mapJson.getHighScores(), linesIterator, locale, parseAll, false);
     if (parseAll) {
-      parseScoresRaw(scores, mapJson.getModeChampions(), linesIterator, locale, parseAll);
+      parseScoresRaw(scores, mapJson.getModeChampions(), linesIterator, locale, parseAll, sectionRead);
     }
     return scores;
   }
 
-  private void parseScoresRaw(List<NVRamScore> scores, List<NVRamScoreMapping> scoreDefs,
-                              Iterator<String> linesIterator, Locale locale, boolean parseAll) throws IOException {
+  /**
+   * Parse the raw lines of one list of score definitions, as written by getScoresRaw().
+   * Sections are separated by a blank line, so the blank line is expected before every section but the first one,
+   * whether or not the previous sections produced scores.
+   *
+   * @return true when at least one section has been read, including the ones read before this call
+   */
+  private boolean parseScoresRaw(List<NVRamScore> scores, List<NVRamScoreMapping> scoreDefs,
+                                 Iterator<String> linesIterator, Locale locale, boolean parseAll,
+                                 boolean sectionRead) throws IOException {
     if (scoreDefs != null) {
 
       String currentLabel = null;
@@ -152,13 +160,14 @@ public class NVRamMapParser implements NVRamParser {
         String lbl = normalize(score.formatLabel(false), locale);
         // new section
         if (!StringUtils.equals(currentLabel, lbl)) {
-          if (scores.size() > 0) {
+          if (sectionRead) {
             // read blank line
             readLine(linesIterator, "");
           }
           // read label from lines and check this is same lbl
           readLine(linesIterator, lbl);
           currentLabel = lbl;
+          sectionRead = true;
         }
 
         String line = readLine(linesIterator, null);
@@ -171,6 +180,7 @@ public class NVRamMapParser implements NVRamParser {
         }
       }
     }
+    return sectionRead;
   }
 
   private String readLine(Iterator<String> linesIterator, String expected) throws IOException {
@@ -395,7 +405,12 @@ public class NVRamMapParser implements NVRamParser {
   public boolean isSupportedRom(String rom) {
     try {
       ensureCacheMapForRom();
-      return cacheMapForRom.containsKey(rom);
+      if (!cacheMapForRom.containsKey(rom)) {
+        return false;
+      }
+      // some maps only describe audits, adjustments or game state, leave these roms to the other parsers
+      NVRamMap map = getMap(rom);
+      return map != null && map.getHighScores() != null && !map.getHighScores().isEmpty();
     }
     catch (IOException ioe) {
       LOG.error("Cannot get supported roms: {}", ioe.getMessage());

@@ -44,6 +44,7 @@ public class NVRamMapParserTest extends BaseParserTest {
       "rapidfir.nv", 
       "rescu911.nv", 
       "sfight2.nv", 
+      "smanve_100.nv",      // fixture has the smanve_101 layout, the dedicated smanve_100 map reads other addresses
       "strlt_l1.nv",
       "twd_156.nv",          //=> need remapping of initials
       "vlcno_ax.nv"          // only one score in pinemhi, several in maps

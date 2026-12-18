@@ -38,6 +38,23 @@ public class SparseMemory {
     return mapJson != null ? mapJson.getRom() : null;
   }
 
+  /**
+   * @return the platform of the map (e.g. "whitestar"), or null if unknown
+   */
+  public String getPlatform() {
+    if (mapJson == null || mapJson.getMetadata() == null) {
+      return null;
+    }
+    return mapJson.getMetadata().getPlatform();
+  }
+
+  /**
+   * @return the path of the map file the memory is decoded with, or null if unknown
+   */
+  public String getMapPath() {
+    return mapJson != null ? mapJson.getMapPath() : null;
+  }
+
   public boolean isBigEndian() {
     return mapJson.isBigEndian(); 
   }
