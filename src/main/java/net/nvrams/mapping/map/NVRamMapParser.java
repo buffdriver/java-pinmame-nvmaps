@@ -2,6 +2,7 @@ package net.nvrams.mapping.map;
 
 import net.nvrams.mapping.NVRamParser;
 import net.nvrams.mapping.NVRamScore;
+import net.nvrams.mapping.spike.SpikeAuditMemory;
 import org.apache.commons.lang3.ObjectUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
@@ -77,7 +78,7 @@ public class NVRamMapParser implements NVRamParser {
   @Override
   public List<NVRamScore> parseNvRam(String rom, File nvRam, Locale locale, boolean parseAll) throws IOException {
     NVRamMap mapJson = getMap(rom);
-    if (mapJson == null) {
+    if (mapJson == null || SpikeAuditMemory.isSpikeMap(mapJson)) {
       return Collections.emptyList();
     }
 
@@ -205,7 +206,7 @@ public class NVRamMapParser implements NVRamParser {
   @Override
   public List<String> getRaw(String rom, File nvRam, Locale locale) throws IOException {
     NVRamMap mapJson = getMap(rom);
-    if (mapJson == null) {
+    if (mapJson == null || SpikeAuditMemory.isSpikeMap(mapJson)) {
       return Collections.emptyList();
     }
 
@@ -351,6 +352,16 @@ public class NVRamMapParser implements NVRamParser {
   //----------------------------------------
 
   public SparseMemory getMemory(NVRamMap mapJson, byte[] nvData) {
+    if (SpikeAuditMemory.isSpikeMap(mapJson)) {
+      try {
+        return SpikeAuditMemory.read(mapJson, nvData);
+      }
+      catch (IOException e) {
+        LOG.warn("Cannot decode SPIKE-1 audits for {}: {}", mapJson.getRom(), e.getMessage());
+        return new SparseMemory(mapJson);
+      }
+    }
+
     NVRamRegion nvramMem = mapJson.getMemoryArea(null, "nvram");
     int base = nvramMem != null ? nvramMem.getAddress() : 0;
     int length = ObjectUtils.defaultIfNull(nvramMem != null ? nvramMem.getSize() : null, nvData.length);
@@ -368,6 +379,9 @@ public class NVRamMapParser implements NVRamParser {
   }
 
   public byte[] getDotNv(NVRamMap mapJson, SparseMemory memory) {
+    if (SpikeAuditMemory.isSpikeMap(mapJson)) {
+      throw new UnsupportedOperationException("SPIKE-1 audit memory is read-only");
+    }
     NVRamRegion nvramArea = mapJson.getMemoryArea(null, "nvram");
     int address = BcdUtils.toInt(nvramArea.getAddress());
     SparseMemory.MemoryRegion nvramMem = memory.findRegion(address);
@@ -410,7 +424,10 @@ public class NVRamMapParser implements NVRamParser {
       }
       // some maps only describe audits, adjustments or game state, leave these roms to the other parsers
       NVRamMap map = getMap(rom);
-      return map != null && map.getHighScores() != null && !map.getHighScores().isEmpty();
+      // The SPIKE map projection currently handles audits only. Keep score parsing
+      // with SpikeParser even when a SPIKE map contains high-score definitions.
+      return map != null && !SpikeAuditMemory.isSpikeMap(map)
+          && map.getHighScores() != null && !map.getHighScores().isEmpty();
     }
     catch (IOException ioe) {
       LOG.error("Cannot get supported roms: {}", ioe.getMessage());
