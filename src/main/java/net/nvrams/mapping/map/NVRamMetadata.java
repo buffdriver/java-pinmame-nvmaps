@@ -44,6 +44,14 @@ public class NVRamMetadata extends NVRamObject {
   @JsonProperty("values")
   private Map<String, List<Object>> values;   
 
+  // Map validation descriptors, including repeated SPIKE-1 record checksums.
+  @JsonProperty("validation")
+  private Map<String, Object> validation;
+
+  public Map<String, Object> getValidation() {
+    return validation;
+  }
+
   //------------------------------------------
 
   public Double getVersion() {
