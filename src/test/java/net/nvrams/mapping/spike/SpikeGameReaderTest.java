@@ -14,7 +14,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 import static net.nvrams.mapping.spike.SpikeGameReader.*;
 
-/** Tests use only the already-public repository fixtures; no cabinet files are added. */
+/** Tests use existing public and byte-generated synthetic fixtures; no cabinet files are added. */
 class SpikeGameReaderTest {
   private record Fixture(String sha256, int records, int auditGeneration, int pinGeneration,
                          int scoreWidth, long completed, long cumulative, String status, Long score) {}
@@ -72,7 +72,20 @@ class SpikeGameReaderTest {
         count++;
       }
     }
-    assertEquals(49, count);
+    assertEquals(FIXTURES.size() * (supportedRoms().size() - 1), count);
+  }
+
+  @Test
+  void primusSyntheticProfileIsReadWithoutRomAliasing() throws Exception {
+    try (var resource = getClass().getResourceAsStream("/spike/primus-synthetic.nv")) {
+      assertNotNull(resource);
+      byte[] data = resource.readAllBytes();
+      Snapshot snapshot = read(data, "primus_103");
+      assertEquals(99, snapshot.audit().latest().records().size());
+      assertEquals(2L, snapshot.latest().completedPlayers());
+      assertEquals(BigInteger.valueOf(1200), snapshot.latest().cumulativeScore());
+      assertThrows(IOException.class, () -> read(data, "pabst_101"));
+    }
   }
 
   @Test

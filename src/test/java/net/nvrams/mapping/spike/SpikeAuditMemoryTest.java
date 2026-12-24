@@ -79,6 +79,31 @@ class SpikeAuditMemoryTest {
   }
 
   @Test
+  void frozenPlatformAndSyntheticProjectionUseSameAuditLocations() throws Exception {
+    String rom = "got_137h";
+    NVRamMapParser parser = parser(rom, GOT_START, 206);
+    var original = parser.getMap(rom);
+    var data = fixture(rom);
+    var snapshot = SpikeGameReader.readAudits(data, rom);
+    Path platform = maps.resolve("platforms/stern-spike1.json");
+    Files.copy(platform, maps.resolve("platforms/stern-spike1.1234abcd.json"));
+    Path mapFile = maps.resolve("test.map.json");
+    Files.writeString(mapFile, Files.readString(mapFile).replace("stern-spike1", "stern-spike1.1234abcd"));
+    var frozen = new NVRamMapParser(maps.toString()).getMap(rom);
+    var expected = SpikeAuditMemory.read(original, data);
+    var actual = SpikeAuditMemory.read(frozen, snapshot, snapshot.latestNumber());
+    var synthetic = SpikeAuditMemory.synthetic(frozen);
+    for (var record : snapshot.latest().records()) {
+      int start = address(GOT_START, 206, record.slot());
+      assertEquals(readUInt(expected, start), readUInt(actual, start));
+      assertEquals(0L, readUInt(synthetic, start));
+      assertNull(synthetic.getByte(start + 4));
+    }
+    assertNull(synthetic.getByte(0x20000));
+    assertThrows(IOException.class, () -> SpikeAuditMemory.read(frozen, snapshot, -1));
+  }
+
+  @Test
   void kissAuditsThroughMapParser() throws Exception {
     String rom = "kiss15_141h";
     NVRamMapParser parser = parser(rom, KISS_START, 200);

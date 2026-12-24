@@ -25,7 +25,8 @@ public final class SpikeGameReader {
       "got_137", new Profile("GOT",194,772,360,404,696,8,1),
       "got_137h", new Profile("GOT_LE",207,772,360,404,696,8,1),
       "wnbjm_155", new Profile("WN",100,812,316,360,752,4,0),
-      "pabst_101", new Profile("can_crusher",100,812,316,360,752,4,0));
+      "pabst_101", new Profile("can_crusher",100,812,316,360,752,4,0),
+      "primus_103", new Profile("primus",100,812,316,360,752,4,0));
   private static final Map<Integer,String> VERIFIED = Map.ofEntries(
       Map.entry(1,"Total paid credits"),Map.entry(9,"Total balls played"),Map.entry(44,"Total balls saved"),
       Map.entry(45,"Left flipper used"),Map.entry(46,"Right flipper used"),Map.entry(47,"1 player games"),
@@ -92,6 +93,9 @@ public final class SpikeGameReader {
   private static void require(boolean test,String message) throws IOException { if(!test) throw new IOException(message); }
   private static Profile profile(String rom) throws IOException {
     Profile p=rom==null?null:PROFILES.get(rom); require(p!=null,"unsupported exact ROM profile"); return p;
+  }
+  static int auditCount(String rom) throws IOException {
+    return profile(rom).records() - 1;
   }
   private static long u(byte[] b,int p,int n) throws IOException {
     require(n>=1&&n<=4,"unsupported integer length"); return SpikeContainer.readUInt(b,p,n);

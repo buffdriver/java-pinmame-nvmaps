@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Map;
 
 import net.nvrams.mapping.map.NVRamMap;
-import net.nvrams.mapping.map.NVRamMetadata;
 import net.nvrams.mapping.map.SparseMemory;
 
 /**
@@ -26,7 +25,8 @@ public final class SpikeAuditMemory {
 
   public static boolean isSpikeMap(NVRamMap map) {
     return map != null && map.getMetadata() != null
-        && PLATFORM.equals(map.getMetadata().getPlatform());
+        && map.getMetadata().getPlatform() != null
+        && map.getMetadata().getPlatform().matches(PLATFORM + "(?:\\.[0-9a-f]{8})?");
   }
 
   /**
@@ -34,33 +34,54 @@ public final class SpikeAuditMemory {
    * count, checksum, and game-state addresses are deliberately not populated.
    */
   public static SparseMemory read(NVRamMap map, byte[] data) throws IOException {
-    if (!isSpikeMap(map)) {
-      throw new IOException("Not a SPIKE-1 map");
-    }
-    NVRamMetadata metadata = map.getMetadata();
-    String rom = map.getRom();
-    if (rom == null || metadata.getRoms() == null
-        || !Arrays.asList(metadata.getRoms()).contains(rom)) {
-      throw new IOException("ROM is not declared by the SPIKE-1 map");
-    }
+    layout(map);
+    return read(map, SpikeGameReader.readAudits(data, map.getRom()), null);
+  }
 
-    AuditLayout layout = auditLayout(metadata.getValidation());
-    // The existing reader validates the exact namespace, newest generation,
-    // CRC, record dimensions, individual checksums and duplicate totals.
-    SpikeGameReader.AuditSave save = SpikeGameReader.readAudits(data, rom).latest();
-    if (save.records().size() != layout.count()) {
-      throw new IOException("SPIKE-1 audit map count does not match LKRAM");
+  /** Map generation for a previously validated exact-ROM audit snapshot. */
+  public static SparseMemory read(NVRamMap map, SpikeGameReader.AuditSnapshot snapshot,
+                                  Integer generation) throws IOException {
+    AuditLayout layout = layout(map);
+    if (!map.getRom().equals(snapshot.rom())) {
+      throw new IOException("SPIKE-1 snapshot ROM mismatch");
     }
-
+    SpikeGameReader.AuditSave save = generation == null ? snapshot.latest() : snapshot.saves().get(generation);
+    if (save == null || save.records().size() != layout.count()) {
+      throw new IOException("SPIKE-1 audit generation unavailable or wrong size");
+    }
     SparseMemory memory = new SparseMemory(map);
     for (SpikeGameReader.AuditRecord record : save.records()) {
-      // The map lists memory addresses in ascending order, while LKRAM
-      // records are ordered by ID, with ID 1 at the highest address.
-      int address = layout.start() + (layout.count() - record.slot()) * RECORD_SIZE;
-      int offset = record.offset();
-      memory.updateMemory(address, Arrays.copyOfRange(data, offset, offset + TOTAL_SIZE));
+      long value = record.accumulated();
+      memory.updateMemory(address(layout, record.slot()),
+          new byte[]{(byte) value, (byte) (value >>> 8), (byte) (value >>> 16), (byte) (value >>> 24)});
     }
     return memory;
+  }
+
+  /** Only for rule generation: expose the same numeric locations, not a fabricated NVRAM save. */
+  public static SparseMemory synthetic(NVRamMap map) throws IOException {
+    AuditLayout layout = layout(map);
+    SparseMemory memory = new SparseMemory(map);
+    for (int slot = 1; slot <= layout.count(); slot++) {
+      memory.updateMemory(address(layout, slot), new byte[TOTAL_SIZE]);
+    }
+    return memory;
+  }
+
+  private static int address(AuditLayout layout, int slot) {
+    return layout.start() + (layout.count() - slot) * RECORD_SIZE;
+  }
+
+  private static AuditLayout layout(NVRamMap map) throws IOException {
+    if (!isSpikeMap(map) || map.getRom() == null || map.getMetadata().getRoms() == null
+        || !Arrays.asList(map.getMetadata().getRoms()).contains(map.getRom())) {
+      throw new IOException("ROM is not declared by a SPIKE-1 map");
+    }
+    AuditLayout layout = auditLayout(map.getMetadata().getValidation());
+    if (layout.count() != SpikeGameReader.auditCount(map.getRom())) {
+      throw new IOException("SPIKE-1 audit map count does not match ROM profile");
+    }
+    return layout;
   }
 
   private record AuditLayout(int start, int count) {
