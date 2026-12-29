@@ -25,7 +25,7 @@ import static net.nvrams.mapping.spike.SpikeContainer.readUInt;
 import static net.nvrams.mapping.spike.SpikeContainer.slice;
 
 /**
- * Parser for Stern SPIKE-1 .nv files.
+ * Parser for Stern SPIKE-1 and supported SPIKE-2 .nv files.
  * Ported from PinRead 0.6.3 (https://github.com/buffdriver/PinRead), MIT License, Copyright (c) 2026 PinRead contributors.
  *
  * Supported layouts: LKRAM generations, WrestleMania versioned saves and ELG bridge EEPROM.
@@ -111,12 +111,14 @@ public class SpikeParser implements NVRamParser {
 
 
   public Set<String> getSupportedRoms() {
-    return SUPPORTED_ROMS;
+    Set<String> roms = new HashSet<>(SUPPORTED_ROMS);
+    roms.addAll(Spike2RankedScores.getSupportedRoms());
+    return Set.copyOf(roms);
   }
 
   @Override
   public boolean isSupportedRom(String rom) {
-    return SUPPORTED_ROMS.contains(rom);
+    return rom != null && (SUPPORTED_ROMS.contains(rom) || Spike2RankedScores.isSupportedRom(rom));
   }
 
   @Override
@@ -202,6 +204,9 @@ public class SpikeParser implements NVRamParser {
   }
 
   List<NVRamScore> parseScores(byte[] data, String rom, boolean parseAll) throws IOException {
+    if (Spike2RankedScores.isSupportedRom(rom)) {
+      return Spike2RankedScores.parseScores(rom, data);
+    }
     SpikeContainer container = SpikeContainer.read(data);
     if ("wwe_135".equals(rom)) {
       return readWwe(container, parseAll);
