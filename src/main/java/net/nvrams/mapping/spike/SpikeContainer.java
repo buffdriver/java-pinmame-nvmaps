@@ -17,11 +17,11 @@ import java.util.regex.Pattern;
 import java.util.zip.CRC32;
 
 /**
- * The S1ST/S1NV container of a Stern SPIKE-1 .nv file, shared by the score parser ({@link SpikeParser}) and the
+ * The S1ST/S1NV container of a Stern SPIKE-1 or SPIKE-2 .nv file, shared by the score parser ({@link SpikeParser}) and the
  * audit/last-game reader ({@link SpikeGameReader}).
  * <p>
  * The container holds a small filesystem. Saves are stored as numbered generations ({@code /data/nv/<namespace>/<area>/00000012})
- * with a {@code .crc32} file next to each generation. A generation is an NFI2 blob made of tagged sections
+ * with a {@code .crc32} file next to each generation. An LKRAM generation is an NFI2 blob made of tagged sections
  * ({@code NMEM}, {@code NDAT}, {@code NARR}) identified by a 32-bit chunk ID, e.g. {@code 242B9532} audits,
  * {@code EE0420DD} scores.
  * <p>
@@ -63,7 +63,7 @@ final class SpikeContainer {
    */
   static SpikeContainer read(byte[] data) throws IOException {
     require(data != null && matches(data, 0, CONTAINER_MAGIC) && matches(data, 9, FILESYSTEM_MAGIC),
-        "Not a supported SPIKE-1 nvram file (S1ST/S1NV v1)");
+        "Not a supported SPIKE nvram file (S1ST/S1NV v1)");
     long end = 9 + readUInt(data, 5, 4);
     require(end >= FILESYSTEM_START && end <= data.length, "Invalid SPIKE filesystem length");
 
