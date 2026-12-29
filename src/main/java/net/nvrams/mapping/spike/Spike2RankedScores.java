@@ -1,6 +1,8 @@
 package net.nvrams.mapping.spike;
 
 import net.nvrams.mapping.NVRamScore;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -26,6 +28,7 @@ import static net.nvrams.mapping.spike.SpikeContainer.slice;
  * No specialist labels, audit values, file writes or emulator lifecycle here.
  */
 public final class Spike2RankedScores {
+  private static final Logger LOG = LoggerFactory.getLogger(Spike2RankedScores.class);
   private static final int NAME_OFFSET = 32;
   private static final int LAST_RANKED_SLOT = 5;
   private static final int MAP_HEADER = 24;
@@ -85,14 +88,41 @@ public final class Spike2RankedScores {
   private record Snapshot(SpikeContainer container, List<Block> lkram, List<Block> mirrors) {
   }
 
-  /** Read only the latest checksum-valid, mutually consistent LKRAM and MAP0 scores. */
+  /** Reads the newest valid LKRAM scores. Mirror problems are warnings, not write permission. */
   static List<NVRamScore> parseScores(String rom, byte[] data) throws IOException {
-    Layout layout = profile(rom).layout();
-    Snapshot snapshot = snapshot(rom, data, false);
+    Profile profile = profile(rom);
+    SpikeContainer container = SpikeContainer.read(data);
+    for (String path : generations(container, profile, "LKRAM").paths().descendingMap().values()) {
+      try {
+        Block block = lkramBlock(profile, path, container.verified(path).data());
+        List<NVRamScore> scores = rankedScores(block, profile.layout());
+        checkReadMirror(container, profile, block);
+        return scores;
+      }
+      catch (IOException e) {
+        LOG.warn("Ignoring SPIKE-2 save {}, scores may be outdated: {}", path, e.getMessage());
+      }
+    }
+    throw new IOException("No valid SPIKE-2 LKRAM score block found");
+  }
+
+  private static void checkReadMirror(SpikeContainer container, Profile profile, Block lkram) {
+    try {
+      String path = generations(container, profile, "NVM").paths().lastEntry().getValue();
+      Block mirror = mirrorBlock(profile, path, container.verified(path).data());
+      if (!sameRecords(lkram.records(), mirror.records())) {
+        LOG.warn("SPIKE-2 NVM mirror {} disagrees with LKRAM {}", path, lkram.path());
+      }
+    }
+    catch (IOException e) {
+      LOG.warn("Cannot verify SPIKE-2 NVM mirror for {}: {}", lkram.path(), e.getMessage());
+    }
+  }
+
+  private static List<NVRamScore> rankedScores(Block block, Layout layout) throws IOException {
     List<NVRamScore> scores = new ArrayList<>();
-    List<byte[]> newest = snapshot.lkram().get(0).records();
     for (int slot = 1; slot <= LAST_RANKED_SLOT; slot++) {
-      byte[] record = newest.get(slot);
+      byte[] record = block.records().get(slot);
       if (empty(record)) {
         continue;
       }
@@ -115,16 +145,13 @@ public final class Spike2RankedScores {
   public static byte[] resetScores(String rom, byte[] current) throws IOException {
     Profile profile = profile(rom);
     Layout layout = profile.layout();
-    Snapshot original = snapshot(rom, current, true);
+    Snapshot original = resetSnapshot(profile, current);
     List<byte[]> latest = original.lkram().get(0).records();
     List<byte[]> replacement = new ArrayList<>();
     replacement.add(latest.get(0));
     for (int slot = 1; slot <= LAST_RANKED_SLOT; slot++) {
       byte[] record = latest.get(slot).clone();
       if (!empty(record)) {
-        for (int i = NAME_OFFSET + 4; i < layout.scoreOffset(); i++) {
-          require(record[i] == 0, "Unsupported ranked name metadata at slot " + slot);
-        }
         Arrays.fill(record, layout.scoreOffset(), layout.scoreOffset() + layout.scoreWidth(), (byte) 0);
         putUInt(record, layout.checksumOffset(), 2, ~sum(record, layout) & 0xffff);
       }
@@ -142,36 +169,32 @@ public final class Spike2RankedScores {
     }
     // Fail closed before returning a candidate if any retained generation no
     // longer validates, or any ranked/non-ranked record differs from the intent.
-    Snapshot after = snapshot(rom, result, true);
+    Snapshot after = resetSnapshot(profile, result);
     checkReplacement(profile, original.lkram(), after.lkram(), replacement, false);
     checkReplacement(profile, original.mirrors(), after.mirrors(), replacement, true);
     return result;
   }
 
-  private static Snapshot snapshot(String rom, byte[] data, boolean all) throws IOException {
-    Profile profile = profile(rom);
+  // Writes still require every retained generation and mirror to be consistent.
+  private static Snapshot resetSnapshot(Profile profile, byte[] data) throws IOException {
     SpikeContainer container = SpikeContainer.read(data);
-    if (all) {
-      for (Map.Entry<String, SpikeContainer.Entry> file : container.files().entrySet()) {
-        String path = file.getKey();
-        if (path.endsWith(".crc32")) {
-          container.verified(path.substring(0, path.length() - 6));
-        }
-        if (matches(file.getValue().data(), 0, "NFI2")) {
-          checkNsec(file.getValue().data());
-        }
+    for (Map.Entry<String, SpikeContainer.Entry> file : container.files().entrySet()) {
+      String path = file.getKey();
+      if (path.endsWith(".crc32")) {
+        container.verified(path.substring(0, path.length() - 6));
+      }
+      if (matches(file.getValue().data(), 0, "NFI2")) {
+        checkNsec(file.getValue().data());
       }
     }
-    List<Block> lkram = blocks(container, profile, "LKRAM", all);
-    List<Block> mirrors = blocks(container, profile, "NVM", all);
+    List<Block> lkram = blocks(container, profile, "LKRAM");
+    List<Block> mirrors = blocks(container, profile, "NVM");
     require(sameRecords(lkram.get(0).records(), mirrors.get(0).records()), "Newest SPIKE-2 NVM mirror disagrees with LKRAM");
-    if (all) {
-      for (Block mirror : mirrors) {
-        require(sameRecords(mirrors.get(0).keys(), mirror.keys()), "SPIKE-2 mirror keys changed across generations");
-        require(lkram.stream().anyMatch(block -> sameRecords(block.records(), mirror.records()))
-                || emptyBootstrap(profile, mirror, mirrors),
-            "SPIKE-2 mirror does not match a retained LKRAM generation");
-      }
+    for (Block mirror : mirrors) {
+      require(sameRecords(mirrors.get(0).keys(), mirror.keys()), "SPIKE-2 mirror keys changed across generations");
+      require(lkram.stream().anyMatch(block -> sameRecords(block.records(), mirror.records()))
+              || emptyBootstrap(profile, mirror, mirrors),
+          "SPIKE-2 mirror does not match a retained LKRAM generation");
     }
     return new Snapshot(container, lkram, mirrors);
   }
@@ -185,17 +208,18 @@ public final class Spike2RankedScores {
         && mirror.records().stream().allMatch(Spike2RankedScores::empty);
   }
 
-  private static List<Block> blocks(SpikeContainer container, Profile profile, String area, boolean all) throws IOException {
+  private static SpikeContainer.Generations generations(SpikeContainer container, Profile profile, String area) throws IOException {
     SpikeContainer.Generations generations = container.generations(area);
     require(!generations.isEmpty() && ("/data/nv/" + profile.namespace() + "/" + area).equals(generations.folder()),
         "Unexpected SPIKE-2 " + area + " namespace or no generations");
+    return generations;
+  }
+
+  private static List<Block> blocks(SpikeContainer container, Profile profile, String area) throws IOException {
     List<Block> blocks = new ArrayList<>();
-    for (String path : generations.paths().descendingMap().values()) {
+    for (String path : generations(container, profile, area).paths().descendingMap().values()) {
       byte[] blob = container.verified(path).data();
       blocks.add("LKRAM".equals(area) ? lkramBlock(profile, path, blob) : mirrorBlock(profile, path, blob));
-      if (!all) {
-        break;
-      }
     }
     return blocks;
   }
@@ -263,7 +287,6 @@ public final class Spike2RankedScores {
     if (!empty(record)) {
       require(((sum(record, layout) + readUInt(record, layout.checksumOffset(), 2)) & 0xffff) == 0xffff,
           "SPIKE-2 score checksum mismatch at slot " + slot);
-      name(record, slot, layout);
     }
   }
 
@@ -271,12 +294,10 @@ public final class Spike2RankedScores {
     int length = 0;
     while (length < layout.scoreOffset() - NAME_OFFSET && record[NAME_OFFSET + length] != 0) {
       int value = record[NAME_OFFSET + length] & 0xff;
-      require(length < 3 && value >= 32 && value <= 126, "Unsupported SPIKE-2 initials at slot " + slot);
+      require(value >= 32 && value <= 126, "Unsupported SPIKE-2 initials at slot " + slot);
       length++;
     }
-    String name = new String(record, NAME_OFFSET, length, StandardCharsets.US_ASCII);
-    require(!name.isBlank(), "Missing SPIKE-2 initials at slot " + slot);
-    return name;
+    return new String(record, NAME_OFFSET, length, StandardCharsets.US_ASCII);
   }
 
   private static boolean empty(byte[] record) {

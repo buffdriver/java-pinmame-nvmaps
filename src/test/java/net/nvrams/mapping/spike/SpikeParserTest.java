@@ -45,6 +45,30 @@ class SpikeParserTest extends BaseParserTest {
   }
 
   @Test
+  void romCaseConsistentForSupportedParsers() throws Exception {
+    for (String rom : parser.getSupportedRoms()) {
+      assertTrue(parser.isSupportedRom(rom.toUpperCase(Locale.ROOT)));
+    }
+    assertFalse(parser.isSupportedRom("GOTG_115H"));
+    assertFalse(parser.isSupportedRom(null));
+
+    byte[] kiss = containerFor("KISS_LE", blob("ABC", 123456, 40, 10, 2));
+    byte[] wwe = wweContainer(new String[]{"1"}, wweBlob(1000, 7));
+    byte[] elg = elgContainer(new int[]{0x8000}, elgBridge());
+    List<String> roms = List.of("kiss15_141h", "wwe_135", "tfcp_1018");
+    List<byte[]> saves = List.of(kiss, wwe, elg);
+    for (int i = 0; i < roms.size(); i++) {
+      String rom = roms.get(i);
+      String upper = rom.toUpperCase(Locale.ROOT);
+      Path file = Files.write(tempDir.resolve(rom + ".nv"), saves.get(i));
+      List<NVRamScore> expected = parser.parseNvRam(rom, file.toFile(), Locale.US, true);
+      assertEquals(expected, parser.parseNvRam(upper, file.toFile(), Locale.US, true));
+      assertEquals(parser.getRaw(rom, file.toFile(), Locale.US), parser.getRaw(upper, file.toFile(), Locale.US));
+      assertEquals(expected, parser.parseRaw(upper, parser.getRaw(rom, file.toFile(), Locale.US), Locale.US, true));
+    }
+  }
+
+  @Test
   void reads32And64BitScores() throws Exception {
     List<NVRamScore> scores = parser.parseScores(container(blob("ABC", 9876543210123L, 40)));
     assertEquals(5, scores.size());

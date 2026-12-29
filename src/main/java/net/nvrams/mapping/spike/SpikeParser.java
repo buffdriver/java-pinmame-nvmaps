@@ -118,7 +118,7 @@ public class SpikeParser implements NVRamParser {
 
   @Override
   public boolean isSupportedRom(String rom) {
-    return rom != null && (SUPPORTED_ROMS.contains(rom) || Spike2RankedScores.isSupportedRom(rom));
+    return rom != null && (SUPPORTED_ROMS.contains(rom.toLowerCase(Locale.ROOT)) || Spike2RankedScores.isSupportedRom(rom));
   }
 
   @Override
@@ -148,6 +148,7 @@ public class SpikeParser implements NVRamParser {
    */
   @Override
   public List<NVRamScore> parseRaw(String rom, List<String> lines, Locale locale, boolean parseAll) throws IOException {
+    rom = rom == null ? null : rom.toLowerCase(Locale.ROOT);
     List<NVRamScore> scores = new ArrayList<>();
     String label = null;
     boolean expectLabel = true;
@@ -204,6 +205,7 @@ public class SpikeParser implements NVRamParser {
   }
 
   List<NVRamScore> parseScores(byte[] data, String rom, boolean parseAll) throws IOException {
+    rom = rom == null ? null : rom.toLowerCase(Locale.ROOT);
     if (Spike2RankedScores.isSupportedRom(rom)) {
       return Spike2RankedScores.parseScores(rom, data);
     }
