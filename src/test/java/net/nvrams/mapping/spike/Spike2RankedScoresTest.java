@@ -29,7 +29,7 @@ class Spike2RankedScoresTest {
   @Test
   void allExactProfilesReadAndResetWithoutChangingOtherBytes(@TempDir Path dir) throws IOException {
     SpikeParser parser = new SpikeParser();
-    assertEquals(14, Spike2RankedScores.getSupportedRoms().size());
+    assertEquals(24, Spike2RankedScores.getSupportedRoms().size());
     for (String rom : Spike2RankedScores.getSupportedRoms()) {
       byte[] original = fixture(rom, false);
       byte[] copy = original.clone();
@@ -70,6 +70,14 @@ class Spike2RankedScoresTest {
     assertFalse(Spike2RankedScores.isSupportedRom("gotg_115h"));
     assertTrue(Spike2RankedScores.isSupportedRom("gotg_115"));
     assertFalse(Spike2RankedScores.isSupportedRom(null));
+    for (String rom : List.of("aero_116", "bksor_119h", "dnd_111h", "jb007_106h", "jaws_102h", "jw_102", "ff_106", "stle_113h", "uxm_098", "venom_107")) {
+      byte[] extension = fixture(rom, false);
+      String alias = rom.endsWith("h") ? rom.substring(0, rom.length() - 1) : rom + "h";
+      assertFalse(Spike2RankedScores.isSupportedRom(alias), alias);
+      assertThrows(IOException.class, () -> Spike2RankedScores.resetScores(alias, extension));
+      assertThrows(IOException.class, () -> Spike2RankedScores.resetScores("aiq_112h", extension));
+      assertThrows(IOException.class, () -> Spike2RankedScores.parseScores("aiq_112h", extension));
+    }
     assertThrows(IOException.class, () -> Spike2RankedScores.resetScores("aiq_112", original));
     assertThrows(IOException.class, () -> Spike2RankedScores.resetScores("bm66_114h", original));
     assertThrows(IOException.class, () -> Spike2RankedScores.parseScores("bm66_114h", original));

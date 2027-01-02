@@ -61,7 +61,17 @@ public final class Spike2RankedScores {
       Map.entry("rush_119h", new Profile("rush_le", "5253000001000000", 51)),
       Map.entry("beatles_129h", new Profile("beatles", "4242000001000000", 29, BEATLES, false)),
       Map.entry("gotg_115", new Profile("guardians", "4752000001000000", 10)),
-      Map.entry("iron_118h", new Profile("iron_maiden_le", "4d44000001000000", 36, STANDARD, true)));
+      Map.entry("iron_118h", new Profile("iron_maiden_le", "4d44000001000000", 36, STANDARD, true)),
+      Map.entry("aero_116", new Profile("aerosmith", "4152000001000000", 9)),
+      Map.entry("bksor_119h", new Profile("sword_of_rage_le", "534f000001000000", 25)),
+      Map.entry("dnd_111h", new Profile("dungeons_and_dragons_le", "444e000001000000", 42)),
+      Map.entry("jb007_106h", new Profile("james_bond_le", "424e000001000000", 20)),
+      Map.entry("jaws_102h", new Profile("jaws_le", "4a57000001000000", 94)),
+      Map.entry("jw_102", new Profile("john_wick_pro", "5743000001000000", 26)),
+      Map.entry("ff_106", new Profile("foo_fighters_pro", "464f000001000000", 80)),
+      Map.entry("stle_113h", new Profile("stranger_things_le", "5354000001000000", 17)),
+      Map.entry("uxm_098", new Profile("uncanny_xmen_pro", "584d000000000000", 20)),
+      Map.entry("venom_107", new Profile("venom_pro", "5645000001000000", 48)));
 
   private Spike2RankedScores() {
   }
