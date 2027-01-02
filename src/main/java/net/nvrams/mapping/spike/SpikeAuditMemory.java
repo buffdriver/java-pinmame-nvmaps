@@ -17,6 +17,7 @@ import net.nvrams.mapping.map.SparseMemory;
 public final class SpikeAuditMemory {
 
   private static final String PLATFORM = "stern-spike1";
+  private static final String AUDIT_CHUNK_ID = "0x242B9532";
   private static final int RECORD_SIZE = 16;
   private static final int TOTAL_SIZE = 4;
 
@@ -81,14 +82,50 @@ public final class SpikeAuditMemory {
     if (layout.count() != SpikeGameReader.auditCount(map.getRom())) {
       throw new IOException("SPIKE-1 audit map count does not match ROM profile");
     }
+    verifyCanonicalLayout(map.getMetadata().getSpike1(), layout);
     return layout;
+  }
+
+  /**
+   * Older frozen maps have only the checksum descriptor. When canonical array
+   * metadata is present, require it to describe the same LKRAM audit records.
+   */
+  private static void verifyCanonicalLayout(Map<String, Object> spike1, AuditLayout layout) throws IOException {
+    if (spike1 == null) {
+      return;
+    }
+    if (!(spike1.get("arrays") instanceof List<?> arrays)) {
+      throw new IOException("SPIKE-1 map has no persisted arrays");
+    }
+    boolean found = false;
+    for (Object entry : arrays) {
+      if (!(entry instanceof Map<?, ?> array)) {
+        throw new IOException("Invalid SPIKE-1 array descriptor");
+      }
+      // Other chunk IDs are unsigned 32-bit values, so compare the audit ID
+      // as declared in the canonical schema, without narrowing other IDs.
+      Object chunkId = array.get("chunk_id");
+      if (!(chunkId instanceof String id) || !id.equalsIgnoreCase(AUDIT_CHUNK_ID)) {
+        continue;
+      }
+      if (found || !"LKRAM".equals(array.get("section"))
+          || mapInteger(array.get("start")) != layout.start()
+          || mapInteger(array.get("count")) != layout.count()
+          || mapInteger(array.get("step")) != RECORD_SIZE) {
+        throw new IOException("SPIKE-1 audit array does not match validation descriptor");
+      }
+      found = true;
+    }
+    if (!found) {
+      throw new IOException("No SPIKE-1 LKRAM audit array");
+    }
   }
 
   private record AuditLayout(int start, int count) {
   }
 
   /**
-   * The draft SPIKE map format describes the audit array as a repeating
+   * The SPIKE map format describes the audit array as a repeating
    * 14-byte complemented 16-bit checksum entry with a 16-byte stride.
    * Require one unambiguous descriptor; do not depend on its label/order.
    */

@@ -48,6 +48,14 @@ public class NVRamMetadata extends NVRamObject {
   @JsonProperty("validation")
   private Map<String, Object> validation;
 
+  // Canonical SPIKE-1 persisted array locations (optional in older frozen maps).
+  @JsonProperty("spike1")
+  private Map<String, Object> spike1;
+
+  public Map<String, Object> getSpike1() {
+    return spike1;
+  }
+
   public Map<String, Object> getValidation() {
     return validation;
   }

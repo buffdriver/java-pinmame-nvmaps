@@ -130,6 +130,38 @@ class SpikeAuditMemoryTest {
   }
 
   @Test
+  void canonicalMetadataMustMatchTheValidatedAuditLayout() throws Exception {
+    String rom = "kiss15_141h";
+    var legacy = parser(rom, KISS_START, 200);
+    assertNotNull(SpikeAuditMemory.synthetic(legacy.getMap(rom)).getByte(KISS_START));
+    Path file = maps.resolve("test.map.json");
+    String original = Files.readString(file);
+    String array = """
+        {"section":"LKRAM","chunk_id":"0x242B9532","start":"0x356D38","count":200,"step":16}
+        """.strip();
+    String canonical = original.replace("\"validation\":", "\"spike1\":{\"arrays\":[" + array + "]}," + "\"validation\":");
+    Files.writeString(file, canonical);
+    var map = new NVRamMapParser(maps.toString()).getMap(rom);
+    assertNotNull(map.getMetadata().getSpike1());
+    assertNotNull(SpikeAuditMemory.synthetic(map).getByte(KISS_START));
+    assertNotNull(SpikeAuditMemory.read(map, fixture(rom)).getByte(KISS_START));
+    for (String invalid : List.of(
+        array.replace("LKRAM", "PIN_NVRAM"),
+        array.replace("242B9532", "242B9533"),
+        array.replace("356D38", "356D48"),
+        array.replace("200", "199"),
+        array.replace("16", "8"),
+        array + "," + array)) {
+      Files.writeString(file, canonical.replace(array, invalid));
+      var parser = new NVRamMapParser(maps.toString());
+      var bad = parser.getMap(rom);
+      assertThrows(IOException.class, () -> SpikeAuditMemory.synthetic(bad));
+      assertThrows(IOException.class, () -> SpikeAuditMemory.read(bad, fixture(rom)));
+      assertNull(parser.getMemory(bad, fixture(rom)).getByte(KISS_START));
+    }
+  }
+
+  @Test
   void nonzeroGameOfThronesCountersUseReverseRecordOrder() throws Exception {
     String rom = "got_137h";
     NVRamMapParser parser = parser(rom, GOT_START, 206);
